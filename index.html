@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EventHub – College Event Management System</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Syne:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
+    />
+  </head>
+  <body class="gradient-bg">
+    <!-- PRELOADER -->
+    <div id="preloader">
+      <div class="preloader-content">
+        <div class="preloader-logo">EventHub</div>
+        <div class="preloader-bar"><div class="preloader-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- NAVBAR -->
+    <nav class="navbar" id="navbar">
+      <div class="nav-container">
+        <div class="nav-brand">
+          <span class="brand-icon"><i class="fas fa-calendar-star"></i></span>
+          <span class="brand-text gradient-text"
+            >Event<span class="accent">Hub</span></span
+          >
+        </div>
+        <div class="nav-links" id="navLinks">
+          <a href="#" class="nav-link active" data-page="home"
+            ><i class="fas fa-home"></i> Home</a
+          >
+          <a href="#" class="nav-link" data-page="events"
+            ><i class="fas fa-calendar"></i> Events</a
+          >
+          <a href="#" class="nav-link nav-auth-hide" data-page="my-events"
+            ><i class="fas fa-ticket-alt"></i> My Events</a
+          >
+          <a
+            href="#"
+            class="nav-link nav-admin-only"
+            data-page="admin"
+            style="display: none"
+            ><i class="fas fa-cog"></i> Admin</a
+          >
+          <a
+            href="#"
+            class="nav-link nav-organizer-only"
+            data-page="organizer"
+            style="display: none"
+            ><i class="fas fa-calendar-plus"></i> Manage</a
+          >
+        </div>
+        <div class="nav-actions">
+          <div id="navGuest" class="nav-guest">
+            <button class="btn btn-outline" onclick="showModal('loginModal')">
+              Login
+            </button>
+            <button
+              class="btn btn-primary"
+              onclick="showModal('registerModal')"
+            >
+              Register
+            </button>
+          </div>
+          <div id="navUser" class="nav-user" style="display: none">
+            <div class="user-avatar" id="userAvatar"></div>
+            <div class="user-dropdown">
+              <span id="userName">User</span>
+              <small id="userRole">Student</small>
+              <hr />
+              <button onclick="logout()">
+                <i class="fas fa-sign-out-alt"></i> Logout
+              </button>
+            </div>
+          </div>
+          <button class="hamburger" id="hamburger">
+            <i class="fas fa-bars"></i>
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <!-- MAIN CONTENT -->
+    <main id="mainContent">
+      <!-- HOME PAGE -->
+      <div id="page-home" class="page active">
+        <!-- HERO SECTION -->
+        <section class="hero">
+          <div class="hero-bg">
+            <div class="hero-orb orb1"></div>
+            <div class="hero-orb orb2"></div>
+            <div class="hero-orb orb3"></div>
+            <div class="hero-grid"></div>
+          </div>
+          <div class="hero-content">
+            <div class="hero-badge">🎓 Your College, Your Events</div>
+            <h1 class="hero-title">
+              Discover & Join<br />
+              <span class="gradient-text">Amazing Events</span>
+            </h1>
+            <p class="hero-subtitle">
+              The all-in-one platform for managing, discovering, and
+              participating in college events. Hackathons, cultural fests,
+              workshops and more!
+            </p>
+            <div class="hero-actions">
+              <button
+                class="btn btn-primary btn-lg"
+                onclick="navigateTo('events')"
+              >
+                <i class="fas fa-search"></i> Browse Events
+              </button>
+              <button
+                class="btn btn-outline btn-lg"
+                onclick="showModal('registerModal')"
+              >
+                <i class="fas fa-user-plus"></i> Join Now
+              </button>
+            </div>
+            <div class="hero-stats">
+              <div class="stat">
+                <span class="stat-num" id="statEvents">50+</span
+                ><span class="stat-label">Events</span>
+              </div>
+              <div class="stat-divider"></div>
+              <div class="stat">
+                <span class="stat-num" id="statStudents">500+</span
+                ><span class="stat-label">Students</span>
+              </div>
+              <div class="stat-divider"></div>
+              <div class="stat">
+                <span class="stat-num">6</span
+                ><span class="stat-label">Categories</span>
+              </div>
+            </div>
+          </div>
+          <div class="hero-visual">
+            <div class="event-cards-preview">
+              <div class="preview-card card1">
+                <div class="pc-badge technical">Technical</div>
+                <div class="pc-title">National Hackathon</div>
+                <div class="pc-date">
+                  <i class="fas fa-calendar"></i> Mar 15, 2025
+                </div>
+              </div>
+              <div class="preview-card card2">
+                <div class="pc-badge cultural">Cultural</div>
+                <div class="pc-title">Utsav Fest 2025</div>
+                <div class="pc-date">
+                  <i class="fas fa-calendar"></i> Mar 20, 2025
+                </div>
+              </div>
+              <div class="preview-card card3">
+                <div class="pc-badge career">Career</div>
+                <div class="pc-title">Career Fair 2025</div>
+                <div class="pc-date">
+                  <i class="fas fa-calendar"></i> Apr 5, 2025
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- CATEGORIES SECTION -->
+        <section class="categories-section">
+          <div class="container">
+            <div class="section-header">
+              <h2>Browse by <span class="gradient-text">Category</span></h2>
+              <p>Find events that match your interests</p>
+            </div>
+            <div class="categories-grid" id="categoriesGrid">
+              <!-- Loaded dynamically -->
+            </div>
+          </div>
+        </section>
+
+        <!-- UPCOMING EVENTS -->
+        <section class="upcoming-section">
+          <div class="container">
+            <div class="section-header">
+              <h2>Upcoming <span class="gradient-text">Events</span></h2>
+              <button class="btn btn-outline" onclick="navigateTo('events')">
+                View All <i class="fas fa-arrow-right"></i>
+              </button>
+            </div>
+            <div class="events-grid" id="homeEventsGrid">
+              <div class="loading-spinner">
+                <i class="fas fa-spinner fa-spin"></i> Loading events...
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- FEATURES SECTION -->
+        <section class="features-section">
+          <div class="container">
+            <div class="features-grid">
+              <div class="feature-card">
+                <div class="feature-icon"><i class="fas fa-bolt"></i></div>
+                <h3>Instant Registration</h3>
+                <p>
+                  Register for events in one click. No paperwork, no hassle.
+                </p>
+              </div>
+              <div class="feature-card">
+                <div class="feature-icon"><i class="fas fa-bell"></i></div>
+                <h3>Smart Notifications</h3>
+                <p>Get reminders for upcoming events you've registered for.</p>
+              </div>
+              <div class="feature-card">
+                <div class="feature-icon">
+                  <i class="fas fa-certificate"></i>
+                </div>
+                <h3>Digital Certificates</h3>
+                <p>Receive certificates for attended events automatically.</p>
+              </div>
+              <div class="feature-card">
+                <div class="feature-icon"><i class="fas fa-chart-bar"></i></div>
+                <h3>Admin Dashboard</h3>
+                <p>Comprehensive analytics for event organizers and admins.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- EVENTS PAGE -->
+      <div id="page-events" class="page">
+        <div class="page-header">
+          <div class="container">
+            <h1>All Events</h1>
+            <p>Discover and register for college events</p>
+          </div>
+        </div>
+        <div class="container">
+          <!-- FILTERS -->
+          <div class="filters-bar">
+            <div class="search-box">
+              <i class="fas fa-search"></i>
+              <input
+                type="text"
+                id="searchInput"
+                placeholder="Search events..."
+                oninput="filterEvents()"
+              />
+            </div>
+            <div class="filter-group">
+              <select
+                id="categoryFilter"
+                class="filter-select"
+                onchange="filterEvents()"
+              >
+                <option value="">All Categories</option>
+              </select>
+              <select
+                id="statusFilter"
+                class="filter-select"
+                onchange="filterEvents()"
+              >
+                <option value="">All Status</option>
+                <option value="upcoming">Upcoming</option>
+                <option value="ongoing">Ongoing</option>
+                <option value="completed">Completed</option>
+              </select>
+              <button class="btn btn-outline" onclick="filterEvents()">
+                <i class="fas fa-filter"></i> Filter
+              </button>
+            </div>
+          </div>
+
+          <!-- EVENTS GRID -->
+          <div class="events-grid" id="eventsGrid">
+            <div class="loading-spinner">
+              <i class="fas fa-spinner fa-spin"></i> Loading events...
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MY EVENTS PAGE -->
+      <div id="page-my-events" class="page">
+        <div class="page-header">
+          <div class="container">
+            <h1>My Events</h1>
+            <p>Track your event registrations and certificates</p>
+          </div>
+        </div>
+        <div class="container">
+          <div class="my-events-tabs">
+            <button class="tab-btn active" onclick="showTab('registered')">
+              Registered
+            </button>
+            <button class="tab-btn" onclick="showTab('attended')">
+              Attended
+            </button>
+            <button class="tab-btn" onclick="showTab('certificates')">
+              Certificates
+            </button>
+          </div>
+          <div id="myEventsGrid" class="my-events-grid">
+            <div class="loading-spinner">
+              <i class="fas fa-spinner fa-spin"></i> Loading...
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADMIN PAGE -->
+      <div id="page-admin" class="page">
+        <div class="page-header">
+          <div class="container">
+            <h1><i class="fas fa-cog"></i> Admin Dashboard</h1>
+            <p>Manage events, students, and system settings</p>
+          </div>
+        </div>
+        <div class="container">
+          <div class="admin-stats-grid" id="adminStatsGrid">
+            <div class="loading-spinner">
+              <i class="fas fa-spinner fa-spin"></i>
+            </div>
+          </div>
+          <div class="admin-section">
+            <div class="admin-section-header">
+              <h2>Event Management</h2>
+              <button
+                class="btn btn-primary"
+                onclick="showModal('createEventModal')"
+              >
+                <i class="fas fa-plus"></i> Create Event
+              </button>
+            </div>
+            <div id="adminEventsTable" class="admin-table-wrapper">
+              <div class="loading-spinner">
+                <i class="fas fa-spinner fa-spin"></i>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ORGANIZER PAGE -->
+      <div id="page-organizer" class="page">
+        <div class="page-header">
+          <div class="container">
+            <h1><i class="fas fa-calendar-plus"></i> Organizer Panel</h1>
+            <p>Create and manage your events</p>
+          </div>
+        </div>
+        <div class="container">
+          <div class="admin-section">
+            <div class="admin-section-header">
+              <h2>My Created Events</h2>
+              <button
+                class="btn btn-primary"
+                onclick="showModal('createEventModal')"
+              >
+                <i class="fas fa-plus"></i> New Event
+              </button>
+            </div>
+            <div id="organizerEventsTable">
+              <div class="loading-spinner">
+                <i class="fas fa-spinner fa-spin"></i>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- EVENT DETAIL MODAL -->
+    <div id="eventDetailModal" class="modal">
+      <div class="modal-overlay" onclick="closeModal('eventDetailModal')"></div>
+      <div class="modal-content modal-xl">
+        <button class="modal-close" onclick="closeModal('eventDetailModal')">
+          <i class="fas fa-times"></i>
+        </button>
+        <div id="eventDetailContent">Loading...</div>
+      </div>
+    </div>
+
+    <!-- LOGIN MODAL -->
+    <div id="loginModal" class="modal">
+      <div class="modal-overlay" onclick="closeModal('loginModal')"></div>
+      <div class="modal-content modal-sm">
+        <button class="modal-close" onclick="closeModal('loginModal')">
+          <i class="fas fa-times"></i>
+        </button>
+        <div class="modal-header">
+          <div class="modal-logo">EventHub</div>
+          <h2>Welcome Back</h2>
+          <p>Sign in to your account</p>
+        </div>
+        <div class="form-group">
+          <label>Role</label>
+          <div class="role-selector">
+            <button
+              class="role-btn active"
+              data-role="student"
+              onclick="selectRole(this)"
+            >
+              <i class="fas fa-user-graduate"></i> Student
+            </button>
+            <button
+              class="role-btn"
+              data-role="organizer"
+              onclick="selectRole(this)"
+            >
+              <i class="fas fa-chalkboard-teacher"></i> Organizer
+            </button>
+            <button
+              class="role-btn"
+              data-role="admin"
+              onclick="selectRole(this)"
+            >
+              <i class="fas fa-shield-alt"></i> Admin
+            </button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Username</label>
+          <input
+            type="text"
+            id="loginUsername"
+            class="form-input"
+            placeholder="Enter username"
+          />
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input
+            type="password"
+            id="loginPassword"
+            class="form-input"
+            placeholder="Enter password"
+          />
+        </div>
+        <div id="loginError" class="form-error" style="display: none"></div>
+        <button class="btn btn-primary btn-block" onclick="login()">
+          <i class="fas fa-sign-in-alt"></i> Sign In
+        </button>
+        <div class="modal-footer-text">
+          Don't have an account?
+          <a href="#" onclick="switchModal('loginModal', 'registerModal')"
+            >Register here</a
+          >
+        </div>
+        <div class="demo-credentials">
+          <strong>Demo Credentials:</strong>
+          <div>Admin: admin / admin123</div>
+          <div>Organizer: prof_sharma / organizer123</div>
+          <div>Student: rahul_cs / student123</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- REGISTER MODAL -->
+    <div id="registerModal" class="modal">
+      <div class="modal-overlay" onclick="closeModal('registerModal')"></div>
+      <div class="modal-content modal-sm">
+        <button class="modal-close" onclick="closeModal('registerModal')">
+          <i class="fas fa-times"></i>
+        </button>
+        <div class="modal-header">
+          <div class="modal-logo">EventHub</div>
+          <h2>Create Account</h2>
+          <p>Join the college event community</p>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Student ID</label>
+            <input
+              type="text"
+              id="regStudentId"
+              class="form-input"
+              placeholder="CS2021001"
+            />
+          </div>
+          <div class="form-group">
+            <label>Username</label>
+            <input
+              type="text"
+              id="regUsername"
+              class="form-input"
+              placeholder="john_cs"
+            />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Full Name</label>
+          <input
+            type="text"
+            id="regFullName"
+            class="form-input"
+            placeholder="John Doe"
+          />
+        </div>
+        <div class="form-group">
+          <label>Email</label>
+          <input
+            type="email"
+            id="regEmail"
+            class="form-input"
+            placeholder="john@student.edu"
+          />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Department</label>
+            <select id="regDepartment" class="form-input">
+              <option value="">Select Dept.</option>
+              <option>Computer Science</option>
+              <option>Electronics</option>
+              <option>Mechanical</option>
+              <option>Civil</option>
+              <option>Chemical</option>
+              <option>Information Technology</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Year</label>
+            <select id="regYear" class="form-input">
+              <option value="">Year</option>
+              <option value="1">1st Year</option>
+              <option value="2">2nd Year</option>
+              <option value="3">3rd Year</option>
+              <option value="4">4th Year</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input
+            type="password"
+            id="regPassword"
+            class="form-input"
+            placeholder="Minimum 6 characters"
+          />
+        </div>
+        <div id="registerError" class="form-error" style="display: none"></div>
+        <div
+          id="registerSuccess"
+          class="form-success"
+          style="display: none"
+        ></div>
+        <button class="btn btn-primary btn-block" onclick="register()">
+          <i class="fas fa-user-plus"></i> Create Account
+        </button>
+        <div class="modal-footer-text">
+          Already registered?
+          <a href="#" onclick="switchModal('registerModal', 'loginModal')"
+            >Sign in</a
+          >
+        </div>
+      </div>
+    </div>
+
+    <!-- CREATE EVENT MODAL -->
+    <div id="createEventModal" class="modal">
+      <div class="modal-overlay" onclick="closeModal('createEventModal')"></div>
+      <div class="modal-content modal-lg">
+        <button class="modal-close" onclick="closeModal('createEventModal')">
+          <i class="fas fa-times"></i>
+        </button>
+        <div class="modal-header">
+          <h2><i class="fas fa-calendar-plus"></i> Create New Event</h2>
+        </div>
+        <div class="form-group">
+          <label>Event Title *</label>
+          <input
+            type="text"
+            id="evTitle"
+            class="form-input"
+            placeholder="National Hackathon 2025"
+          />
+        </div>
+        <div class="form-group">
+          <label>Description *</label>
+          <textarea
+            id="evDesc"
+            class="form-input"
+            rows="4"
+            placeholder="Describe the event..."
+          ></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Category *</label>
+            <select id="evCategory" class="form-input">
+              <option value="">Select Category</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Venue *</label>
+            <select id="evVenue" class="form-input">
+              <option value="">Select Venue</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Event Date *</label>
+            <input type="date" id="evDate" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label>Registration Deadline *</label>
+            <input type="date" id="evDeadline" class="form-input" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Start Time *</label>
+            <input type="time" id="evStartTime" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label>End Time *</label>
+            <input type="time" id="evEndTime" class="form-input" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Max Participants *</label>
+            <input
+              type="number"
+              id="evMaxPart"
+              class="form-input"
+              value="100"
+            />
+          </div>
+          <div class="form-group">
+            <label>Fee (₹) <small>0 = Free</small></label>
+            <input
+              type="number"
+              id="evFee"
+              class="form-input"
+              value="0"
+              step="0.01"
+            />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Tags (comma separated)</label>
+          <input
+            type="text"
+            id="evTags"
+            class="form-input"
+            placeholder="hackathon, coding, prizes"
+          />
+        </div>
+        <div
+          id="createEventError"
+          class="form-error"
+          style="display: none"
+        ></div>
+        <div
+          id="createEventSuccess"
+          class="form-success"
+          style="display: none"
+        ></div>
+        <button class="btn btn-primary btn-block" onclick="createEvent()">
+          <i class="fas fa-plus"></i> Create Event
+        </button>
+      </div>
+    </div>
+
+    <!-- REGISTRATIONS MODAL (Admin) -->
+    <div id="registrationsModal" class="modal">
+      <div
+        class="modal-overlay"
+        onclick="closeModal('registrationsModal')"
+      ></div>
+      <div class="modal-content modal-xl">
+        <button class="modal-close" onclick="closeModal('registrationsModal')">
+          <i class="fas fa-times"></i>
+        </button>
+        <div class="modal-header">
+          <h2><i class="fas fa-users"></i> Event Registrations</h2>
+        </div>
+        <div id="registrationsContent">Loading...</div>
+      </div>
+    </div>
+
+    <!-- FEEDBACK MODAL -->
+    <div id="feedbackModal" class="modal">
+      <div class="modal-overlay" onclick="closeModal('feedbackModal')"></div>
+      <div class="modal-content modal-sm">
+        <button class="modal-close" onclick="closeModal('feedbackModal')">
+          <i class="fas fa-times"></i>
+        </button>
+        <div class="modal-header">
+          <h2><i class="fas fa-star"></i> Submit Feedback</h2>
+        </div>
+        <input type="hidden" id="feedbackEventId" />
+        <div class="form-group">
+          <label>Rating</label>
+          <div class="star-rating" id="starRating">
+            <span class="star" data-val="1">★</span>
+            <span class="star" data-val="2">★</span>
+            <span class="star" data-val="3">★</span>
+            <span class="star" data-val="4">★</span>
+            <span class="star" data-val="5">★</span>
+          </div>
+          <input type="hidden" id="feedbackRating" value="0" />
+        </div>
+        <div class="form-group">
+          <label>Comment</label>
+          <textarea
+            id="feedbackComment"
+            class="form-input"
+            rows="4"
+            placeholder="Share your experience..."
+          ></textarea>
+        </div>
+        <button class="btn btn-primary btn-block" onclick="submitFeedback()">
+          Submit Feedback
+        </button>
+      </div>
+    </div>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast" class="toast"></div>
+
+    <!-- FOOTER -->
+    <footer class="footer">
+      <div class="container">
+        <div class="footer-content">
+          <div class="footer-brand">
+            <span class="brand-text">Event<span class="accent">Hub</span></span>
+            <p>College Event Management System</p>
+            <!-- <p class="footer-tech">Built with C++ | PostgreSQL | HTML/CSS/JS</p> -->
+          </div>
+          <div class="footer-links">
+            <h4>Quick Links</h4>
+            <a href="#" onclick="navigateTo('home')">Home</a>
+            <a href="#" onclick="navigateTo('events')">Events</a>
+            <a href="#" onclick="showModal('loginModal')">Login</a>
+          </div>
+          <div class="footer-links">
+            <h4>Categories</h4>
+            <a href="#">Technical</a>
+            <a href="#">Cultural</a>
+            <a href="#">Sports</a>
+            <a href="#">Career</a>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <p>
+            © 2025 EventHub – College Event Management System. Built for College
+            Project.
+          </p>
+        </div>
+      </div>
+    </footer>
+
+    <script src="api.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
