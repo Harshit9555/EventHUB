@@ -20,7 +20,10 @@
  * ============================================================
  */
 
-#include "crow.h"
+#define ASIO_STANDALONE
+#define CROW_DISABLE_LOGGING
+
+#include "crow/app.h"
 #include <pqxx/pqxx>
 #include <nlohmann/json.hpp>
 #include <iostream>
@@ -43,7 +46,7 @@ const string DB_CONNECTION =
     "port=5432 "
     "dbname=college_events "
     "user=postgres "
-    "password=yourpassword";
+    "password=Harshit@postgre";
 
 // ============================================================
 // HELPER FUNCTIONS
@@ -155,7 +158,7 @@ int main() {
     // CORS PREFLIGHT HANDLER
     // ============================================================
     // use <path..> to match any number of segments (e.g. /api/auth/register)
-    CROW_ROUTE(app, "/<path..>").methods("OPTIONS"_method)(
+   CROW_ROUTE(app, "/api/<string>").methods("OPTIONS"_method)(
     [](const crow::request&, const string&) {
         crow::response res(200);
         res.add_header("Access-Control-Allow-Origin", "*");
@@ -527,7 +530,7 @@ int main() {
                 body["description"].get<string>(),
                 body["category_id"].get<int>(),
                 body["venue_id"].get<int>(),
-                organizerId == -1 ? pqxx::null() : organizerId,
+                organizerId,
                 body["event_date"].get<string>(),
                 body["start_time"].get<string>(),
                 body["end_time"].get<string>(),
@@ -540,7 +543,7 @@ int main() {
             );
 
             txn.commit();
-            int newId = result[0]["id"].as<int>();
+            int newId = result[0][0].as<int>();
             delete conn;
 
             json res = {{"success", true}, {"message", "Event created successfully"}, {"event_id", newId}};
@@ -996,13 +999,20 @@ int main() {
     });
 
     // ============================================================
-    // START SERVER
     // ============================================================
-    cout << "[OK] All routes configured. Server ready!" << endl;
-    cout << "     Frontend: Open frontend/index.html in browser" << endl;
-    cout << "     API Base: http://localhost:8080/api" << endl;
-    cout << "=========================================" << endl;
+// START SERVER
+// ============================================================
 
-    app.port(8080).multithreaded().run();
-    return 0;
+cout << "[OK] All routes configured. Server ready!" << endl;
+cout << "     Frontend: Open index.html in browser" << endl;
+cout << "[OK] Server starting on http://localhost:18080" << endl;
+cout << "=========================================" << endl;
+
+// FIX for Windows socket error
+// Start server (Windows safe mode)
+// Windows safe server start
+app.bindaddr("127.0.0.1")
+   .port(8080)
+   .multithreaded()
+   .run();
 }

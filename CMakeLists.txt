@@ -13,11 +13,7 @@ find_library(PQXX_LIB pqxx REQUIRED)
 find_library(PQ_LIB pq REQUIRED)
 
 # Include directories
-include_directories(
-    ${CMAKE_SOURCE_DIR}/include
-    /usr/include/crow
-    /usr/local/include
-)
+include_directories(${CMAKE_SOURCE_DIR}/crow/include)
 
 # Executable
 add_executable(college_event_server
@@ -31,6 +27,8 @@ target_link_libraries(college_event_server
     OpenSSL::SSL
     OpenSSL::Crypto
     Threads::Threads
+    ws2_32
+    mswsock
 )
 
 # Compiler flags
