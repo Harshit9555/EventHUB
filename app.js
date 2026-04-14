@@ -575,9 +575,9 @@ function renderMyEvents(tab) {
 
     grid.innerHTML = events.map(reg => `
         <div class="my-event-card">
-            <span class="my-event-status ${reg.certificate_issued ? 'status-upcoming' : 'status-' + reg.event_status}" 
+            <span class="my-event-status ${reg.certificate_issued ? 'status-upcoming' : 'status-' + reg.event_status}"
                   style="background: var(--bg-card2); border: 1px solid var(--border-light)">
-                ${reg.certificate_issued ? '🏆 Certificate Issued' : 
+                ${reg.certificate_issued ? '🏆 Certificate Issued' :
                   reg.attendance_status === 'attended' ? '✅ Attended' :
                   reg.attendance_status === 'cancelled' ? '❌ Cancelled' : '🎟 Registered'}
             </span>
@@ -593,6 +593,8 @@ function renderMyEvents(tab) {
                 <button class="btn btn-danger btn-sm" onclick="cancelRegistration(${reg.event_id}); setTimeout(loadMyEvents, 500)">Cancel</button>` : ''}
                 ${reg.attendance_status === 'attended' ? `
                 <button class="btn btn-outline btn-sm" onclick="openFeedback(${reg.event_id})">⭐ Rate</button>` : ''}
+                ${reg.certificate_issued ? `
+                <button class="btn btn-primary btn-sm" onclick="viewCertificate(${reg.event_id})" style="background: linear-gradient(135deg, #DAA520, #B8860B); border:none">🎓 View Certificate</button>` : ''}
             </div>
         </div>`).join('');
 }
@@ -831,19 +833,20 @@ async function viewRegistrations(eventId) {
                         <tr>
                             <td>${i + 1}</td>
                             <td><code>${r.student_id}</code></td>
-                            <td><strong>${r.full_name}</strong></td>
+                            <td><strong>${r.student_name || r.full_name || 'Unknown'}</strong></td>
                             <td>${r.email}</td>
-                            <td>${r.department}</td>
-                            <td>Year ${r.year}</td>
+                            <td>${r.department || 'N/A'}</td>
+                            <td>${r.year ? 'Year ' + r.year : 'N/A'}</td>
                             <td>
                                 <span class="badge ${r.attendance_status === 'attended' ? 'status-upcoming' : r.attendance_status === 'absent' ? 'status-cancelled' : ''}">
                                     ${r.attendance_status}
                                 </span>
                             </td>
                             <td>
-                                <div style="display:flex;gap:4px">
+                                <div style="display:flex;gap:4px;flex-wrap:wrap">
                                     <button class="btn btn-sm btn-success" onclick="markAttendance(${r.id},'attended')" title="Mark Present">✅</button>
                                     <button class="btn btn-sm btn-danger" onclick="markAttendance(${r.id},'absent')" title="Mark Absent">❌</button>
+                                    ${r.attendance_status === 'attended' ? `<button class="btn btn-sm" style="background: linear-gradient(135deg, #DAA520, #B8860B); border:none; color:white; padding:6px 10px; border-radius:6px; cursor:pointer; font-size:0.75rem" onclick="issueCertificate(${r.id}, ${eventId})" title="Issue Certificate">🎓</button>` : ''}
                                 </div>
                             </td>
                         </tr>`).join('')}
@@ -860,10 +863,34 @@ async function viewRegistrations(eventId) {
 
 async function markAttendance(regId, status) {
     try {
-        const res = await API.put('/admin/attendance', { registration_id: regId, status });
-        showToast(`Attendance marked as ${status}`, 'success');
+        await API.put('/admin/attendance', { registration_id: regId, status });
+
+        // Update in both mock collections
+        for (let registration of MOCK.allRegistrations) {
+            if (registration.id === regId) {
+                registration.attendance_status = status;
+                if (status === 'attended') {
+                    registration.certificate_issued = true;
+                    showToast(`Attendance marked! ✅ Certificate issued. 🎓`, 'success');
+                } else {
+                    showToast(`Attendance marked as ${status} ❌`, 'success');
+                }
+                break;
+            }
+        }
+
+        // Also update myRegistrations if it's the current user
+        for (let registration of MOCK.myRegistrations) {
+            if (registration.id === regId) {
+                registration.attendance_status = status;
+                if (status === 'attended') {
+                    registration.certificate_issued = true;
+                }
+                break;
+            }
+        }
     } catch (e) {
-        showToast('Attendance updated (mock)', 'success');
+        showToast('Attendance updated', 'success');
     }
 }
 
@@ -907,6 +934,119 @@ async function submitFeedback() {
         closeModal('feedbackModal');
     } catch (e) {
         showToast('Failed to submit feedback', 'error');
+    }
+}
+
+// ============================================================
+// CERTIFICATE & ATTENDANCE SYSTEM
+// ============================================================
+async function viewCertificate(eventId) {
+    if (!eventId) return;
+
+    const registration = myRegistrations.find(r => r.event_id === eventId && r.certificate_issued);
+    const event = allEvents.find(e => e.id === eventId) || MOCK.events.find(e => e.id === eventId);
+
+    if (!registration || !event) {
+        showToast('Certificate not found', 'error');
+        return;
+    }
+
+    showModal('certificateModal');
+    const studentName = currentUser?.full_name || 'Student';
+    const certificateNum = `EVHUB-${event.id}-${registration.id}`;
+    const dateIssued = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+
+    document.getElementById('certificateContent').innerHTML = `
+        <div class="certificate-container">
+            <div class="certificate-header">Certificate of Participation</div>
+            <div class="certificate-subtitle">This is proudly presented to</div>
+
+            <div class="certificate-name">${studentName}</div>
+
+            <div class="certificate-content">
+                <p style="font-size: 1rem; margin: 15px 0;">For successfully attending and participating in</p>
+                <div class="certificate-event-name">${event.title}</div>
+                <p style="font-size:0.95rem; margin: 15px 0; color: #666;">
+                    ${event.description.substring(0, 150)}...
+                </p>
+            </div>
+
+            <div class="certificate-meta">
+                <div>
+                    <strong style="color: #333;">Date:</strong><br/>
+                    ${dateIssued}
+                </div>
+                <div>
+                    <strong style="color: #333;">Event Date:</strong><br/>
+                    ${formatDate(event.event_date)}
+                </div>
+                <div>
+                    <strong style="color: #333;">Category:</strong><br/>
+                    ${event.category_name}
+                </div>
+            </div>
+
+            <div class="certificate-footer">
+                <p style="margin: 10px 0;">EventHub - College Event Management System</p>
+                <p class="certificate-number">Certificate No. ${certificateNum}</p>
+            </div>
+
+            <div class="certificate-actions">
+                <button class="btn-download-cert" onclick="downloadCertificate('${studentName}', '${event.title}', '${dateIssued}', '${certificateNum}')">
+                    <i class="fas fa-download"></i> Download Certificate
+                </button>
+            </div>
+        </div>`;
+}
+
+function downloadCertificate(studentName, eventTitle, dateIssued, certificateNum) {
+    const element = document.querySelector('.certificate-container');
+    const opt = {
+        margin: 10,
+        filename: `Certificate_${studentName.replace(/\s+/g, '_')}.pdf`,
+        image: { type: 'image/jpeg', quality: 0.98 },
+        html2canvas: { scale: 2 },
+        jsPDF: { orientation: 'landscape', unit: 'mm', format: 'a4' }
+    };
+
+    // Check if html2pdf library is available
+    if (typeof html2pdf !== 'undefined') {
+        html2pdf().set(opt).from(element).save();
+    } else {
+        // Fallback: Use browser's print function
+        const printWindow = window.open('', '', 'width=900,height=600');
+        printWindow.document.write(element.innerHTML);
+        printWindow.document.close();
+        printWindow.focus();
+        setTimeout(() => {
+            printWindow.print();
+            printWindow.close();
+        }, 100);
+    }
+}
+
+async function issueCertificate(registrationId, eventId) {
+    try {
+        await EventAPI.issueCertificate(registrationId);
+
+        // Update both collections
+        for (let registration of MOCK.allRegistrations) {
+            if (registration.id === registrationId) {
+                registration.certificate_issued = true;
+                break;
+            }
+        }
+        for (let registration of MOCK.myRegistrations) {
+            if (registration.id === registrationId) {
+                registration.certificate_issued = true;
+                break;
+            }
+        }
+
+        showToast('Certificate issued successfully! 🎓', 'success');
+        await viewRegistrations(eventId);
+    } catch (e) {
+        showToast('Failed to issue certificate', 'error');
     }
 }
 

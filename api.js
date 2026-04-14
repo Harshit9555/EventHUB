@@ -79,7 +79,8 @@ const MOCK = {
         { id: 6, title: 'Photography Contest – Campus Life', description: 'Express yourself through the lens! Submit your best photos on the theme "Life on Campus". Amazing prizes for top 3 winners including DSLR camera.', category_id: 2, category_name: 'Cultural', category_color: '#e74c3c', venue_name: 'Seminar Hall 1', venue_location: 'Block B, 2nd Floor', venue_capacity: 100, venue_facilities: 'AC, Projector, Whiteboard', organizer_name: 'Prof. Meena Gupta', organizer_email: 'gupta@college.edu', organizer_dept: 'Electronics', event_date: '2025-02-20', start_time: '10:00', end_time: '16:00', max_participants: 100, current_participants: 67, registration_deadline: '2025-02-15', is_free: false, fee: 100.00, status: 'completed', tags: 'photography,art,contest', avg_rating: 4.3, review_count: 28 },
         { id: 7, title: 'Technical Quiz Competition', description: 'Test your technical knowledge in this exciting quiz competition covering CS, Electronics, and Engineering concepts. Individual participation. Cash prizes for winners!', category_id: 4, category_name: 'Academic', category_color: '#3498db', venue_name: 'Seminar Hall 1', venue_location: 'Block B, 2nd Floor', venue_capacity: 100, venue_facilities: 'AC, Projector, Whiteboard', organizer_name: 'Prof. Rajesh Sharma', organizer_email: 'sharma@college.edu', organizer_dept: 'Computer Science', event_date: '2025-04-10', start_time: '11:00', end_time: '14:00', max_participants: 100, current_participants: 45, registration_deadline: '2025-04-08', is_free: false, fee: 50.00, status: 'upcoming', tags: 'quiz,technical,competition', avg_rating: 0, review_count: 0 }
     ],
-    myRegistrations: []
+    myRegistrations: [],
+    allRegistrations: []  // Global tracking of all registrations
 };
 
 // mock accounts for offline auth fallback
@@ -218,14 +219,30 @@ const EventAPI = {
         if (!event) throw new Error('Event not found');
         if (event.current_participants >= event.max_participants) throw new Error('Event is full');
 
-        MOCK.myRegistrations.push({
-            id: Date.now(), event_id: eventId, event_title: event.title,
-            event_date: event.event_date, start_time: event.start_time,
-            event_status: event.status, registration_date: new Date().toISOString(),
-            attendance_status: 'registered', payment_status: 'na',
-            certificate_issued: false, category_name: event.category_name,
-            category_color: event.category_color, venue_name: event.venue_name
-        });
+        const registration = {
+            id: Date.now(),
+            event_id: eventId,
+            event_title: event.title,
+            event_date: event.event_date,
+            start_time: event.start_time,
+            student_id: currentUser?.username || 'CS2021001',
+            student_name: currentUser?.full_name || 'Unknown Student',
+            email: currentUser?.email || 'student@college.edu',
+            department: currentUser?.department || 'Computer Science',
+            year: currentUser?.year || 2,
+            event_status: event.status,
+            registration_date: new Date().toISOString(),
+            attendance_status: 'registered',
+            payment_status: 'paid',
+            certificate_issued: false,
+            category_name: event.category_name,
+            category_color: event.category_color,
+            venue_name: event.venue_name
+        };
+
+        // Add to both collections
+        MOCK.myRegistrations.push(registration);
+        MOCK.allRegistrations.push(registration);
         event.current_participants++;
         return { success: true, message: 'Successfully registered for the event!' };
     },
@@ -239,13 +256,17 @@ const EventAPI = {
     async cancelRegistration(eventId) {
         const res = await API.delete(`/registrations/${eventId}`);
         if (res.ok && res.data.success) return res.data;
-        // Mock
-        const idx = MOCK.myRegistrations.findIndex(r => r.event_id === eventId);
-        if (idx !== -1) {
-            MOCK.myRegistrations[idx].attendance_status = 'cancelled';
-            const event = MOCK.events.find(e => e.id === eventId);
-            if (event && event.current_participants > 0) event.current_participants--;
+        // Mock - update both collections
+        const myIdx = MOCK.myRegistrations.findIndex(r => r.event_id === eventId);
+        if (myIdx !== -1) {
+            MOCK.myRegistrations[myIdx].attendance_status = 'cancelled';
         }
+        const allIdx = MOCK.allRegistrations.findIndex(r => r.event_id === eventId);
+        if (allIdx !== -1) {
+            MOCK.allRegistrations[allIdx].attendance_status = 'cancelled';
+        }
+        const event = MOCK.events.find(e => e.id === eventId);
+        if (event && event.current_participants > 0) event.current_participants--;
         return { success: true };
     },
 
@@ -280,11 +301,9 @@ const EventAPI = {
     async getEventRegistrations(eventId) {
         const res = await API.get(`/admin/registrations/${eventId}`);
         if (res.ok && res.data.success) return res.data.data;
-        // Mock data
-        return [
-            { id: 1, student_id: 'CS2021001', full_name: 'Rahul Kumar', email: 'rahul@student.edu', department: 'Computer Science', year: 3, phone: '9876500001', registration_date: '2025-02-10T10:30:00', attendance_status: 'registered', payment_status: 'paid', certificate_issued: false },
-            { id: 2, student_id: 'EC2022005', full_name: 'Priya Singh', email: 'priya@student.edu', department: 'Electronics', year: 2, phone: '9876500002', registration_date: '2025-02-11T14:20:00', attendance_status: 'registered', payment_status: 'paid', certificate_issued: false }
-        ];
+
+        // Return actual registrations from global tracking
+        return MOCK.allRegistrations.filter(r => r.event_id === eventId);
     },
 
     async getCategories() {
@@ -297,5 +316,32 @@ const EventAPI = {
         const res = await API.get('/venues');
         if (res.ok && res.data.success) return res.data.data;
         return MOCK.venues;
+    },
+
+    // ---- CERTIFICATES ----
+    async issueCertificate(registrationId) {
+        const res = await API.post(`/certificates/issue`, { registration_id: registrationId });
+        if (res.ok && res.data.success) return res.data;
+
+        // Mock - update both collections
+        for (let registration of MOCK.allRegistrations) {
+            if (registration.id === registrationId) {
+                registration.certificate_issued = true;
+                break;
+            }
+        }
+        for (let registration of MOCK.myRegistrations) {
+            if (registration.id === registrationId) {
+                registration.certificate_issued = true;
+                break;
+            }
+        }
+        return { success: true };
+    },
+
+    async getCertificate(registrationId) {
+        const res = await API.get(`/certificates/${registrationId}`);
+        if (res.ok && res.data.success) return res.data.data;
+        return null;
     }
 };

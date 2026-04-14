@@ -724,6 +724,17 @@
       </div>
     </div>
 
+    <!-- CERTIFICATE MODAL -->
+    <div id="certificateModal" class="modal">
+      <div class="modal-overlay" onclick="closeModal('certificateModal')"></div>
+      <div class="modal-content modal-xl">
+        <button class="modal-close" onclick="closeModal('certificateModal')">
+          <i class="fas fa-times"></i>
+        </button>
+        <div id="certificateContent">Loading...</div>
+      </div>
+    </div>
+
     <!-- TOAST NOTIFICATION -->
     <div id="toast" class="toast"></div>
 
@@ -761,5 +772,6 @@
 
     <script src="api.js"></script>
     <script src="app.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   </body>
 </html>

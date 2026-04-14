@@ -703,27 +703,27 @@ main {
 
 /* colorful section backgrounds */
 .categories-section {
-  background: linear-gradient(135deg, var(--gradient-1), var(--gradient-2));
+  background: linear-gradient(135deg, var(--bg-dark), var(--bg-card2));
 }
 .upcoming-section {
-  background: linear-gradient(135deg, var(--gradient-3), var(--gradient-4));
+  background: linear-gradient(135deg, var(--bg-card2), var(--bg-dark));
 }
 .features-section {
-  background: linear-gradient(135deg, var(--gradient-4), var(--gradient-5));
+  background: var(--bg-card2);
 }
 
 /* subtle overlay so content stays readable */
 .categories-section .container,
 .upcoming-section .container,
 .features-section .container {
-  background: rgba(0, 0, 0, 0.25);
+  background: transparent;
   border-radius: var(--radius);
   padding-top: 40px;
   padding-bottom: 40px;
 }
 
 .upcoming-section {
-  background: rgba(255, 255, 255, 0.01);
+  background: linear-gradient(135deg, var(--bg-card2), var(--bg-dark));
 }
 .features-section {
   background: var(--bg-card2);
@@ -740,11 +740,7 @@ main {
   font-family: var(--font-display);
   font-size: 2rem;
   font-weight: 800;
-  /* gradient text for headers */
-  background: linear-gradient(135deg, var(--primary), var(--secondary));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--text-primary);
 }
 .section-header p {
   color: var(--text-secondary);
@@ -1740,6 +1736,123 @@ textarea.form-input {
   text-align: center;
   color: var(--text-muted);
   font-size: 0.85rem;
+}
+
+/* ============================================================
+   CERTIFICATE MODAL
+   ============================================================ */
+.certificate-container {
+  background: white;
+  color: #333;
+  padding: 40px;
+  border-radius: 10px;
+  max-width: 800px;
+  margin: 20px auto;
+  border: 3px solid #DAA520;
+  position: relative;
+  text-align: center;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+.certificate-container::before,
+.certificate-container::after {
+  content: "⭐";
+  position: absolute;
+  font-size: 3rem;
+  opacity: 0.2;
+}
+
+.certificate-container::before {
+  top: 10px;
+  left: 20px;
+}
+
+.certificate-container::after {
+  bottom: 10px;
+  right: 20px;
+}
+
+.certificate-header {
+  font-size: 2.5rem;
+  font-weight: 800;
+  color: #DAA520;
+  margin-bottom: 10px;
+  font-family: var(--font-display);
+}
+
+.certificate-subtitle {
+  font-size: 1.2rem;
+  color: #666;
+  margin-bottom: 30px;
+  font-style: italic;
+}
+
+.certificate-content h3 {
+  font-size: 1.1rem;
+  color: #333;
+  margin: 20px 0 10px;
+}
+
+.certificate-name {
+  font-size: 2rem;
+  font-weight: 700;
+  color: #333;
+  margin: 20px 0;
+  border-bottom: 2px solid #DAA520;
+  padding-bottom: 10px;
+}
+
+.certificate-event-name {
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: #333;
+  margin: 15px 0;
+}
+
+.certificate-meta {
+  display: flex;
+  justify-content: space-around;
+  margin: 30px 0;
+  font-size: 0.9rem;
+  color: #666;
+}
+
+.certificate-footer {
+  margin-top: 30px;
+  border-top: 2px solid #DAA520;
+  padding-top: 20px;
+  font-size: 0.85rem;
+  color: #666;
+}
+
+.certificate-number {
+  font-family: monospace;
+  font-weight: 600;
+  color: #DAA520;
+  font-size: 0.9rem;
+}
+
+.certificate-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 20px;
+}
+
+.btn-download-cert {
+  background: linear-gradient(135deg, #DAA520, #B8860B);
+  color: white;
+  padding: 10px 20px;
+  border-radius: 6px;
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+  transition: all 0.3s;
+}
+
+.btn-download-cert:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(218, 165, 32, 0.4);
 }
 
 /* ============================================================
