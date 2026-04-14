@@ -999,8 +999,83 @@ int main() {
     });
 
     // ============================================================
+    // CERTIFICATE ROUTES
     // ============================================================
-// START SERVER
+
+    // POST /api/certificates/issue - Issue certificate
+    CROW_ROUTE(app, "/api/certificates/issue").methods("POST"_method)(
+    [](const crow::request& req) {
+        if (!isAuthenticated(req)) return errorResponse(401, "Authentication required");
+        string role = getUserRole(req);
+        if (role != "admin" && role != "organizer") return errorResponse(403, "Access denied");
+
+        try {
+            auto body = json::parse(req.body);
+            int regId = body["registration_id"];
+
+            pqxx::connection* conn = Database::getConnection();
+            if (!conn) return errorResponse(500, "Database connection failed");
+            pqxx::work txn(*conn);
+
+            txn.exec_params(
+                "UPDATE registrations SET certificate_issued = TRUE WHERE id = $1",
+                regId
+            );
+            txn.commit();
+            delete conn;
+
+            json res = {{"success", true}, {"message", "Certificate issued successfully"}};
+            return jsonResponse(200, res);
+        } catch (const exception& e) {
+            return errorResponse(500, string("Error: ") + e.what());
+        }
+    });
+
+    // GET /api/certificates/:registrationId - Get certificate details
+    CROW_ROUTE(app, "/api/certificates/<int>").methods("GET"_method)(
+    [](const crow::request& req, int regId) {
+        if (!isAuthenticated(req)) return errorResponse(401, "Authentication required");
+
+        try {
+            int studentId = getUserId(req);
+            pqxx::connection* conn = Database::getConnection();
+            if (!conn) return errorResponse(500, "Database connection failed");
+            pqxx::work txn(*conn);
+
+            auto result = txn.exec_params(
+                "SELECT r.id, r.certificate_issued, s.full_name, e.title, e.event_date "
+                "FROM registrations r "
+                "JOIN students s ON r.student_id = s.id "
+                "JOIN events e ON r.event_id = e.id "
+                "WHERE r.id = $1 AND r.student_id = $2 AND r.certificate_issued = TRUE",
+                regId, studentId
+            );
+
+            if (result.empty()) {
+                delete conn;
+                return errorResponse(404, "Certificate not found");
+            }
+
+            auto row = result[0];
+            json cert = {
+                {"id", regId},
+                {"student_name", row["full_name"].c_str()},
+                {"event_title", row["title"].c_str()},
+                {"event_date", row["event_date"].c_str()},
+                {"certificate_issued", row["certificate_issued"].as<bool>()}
+            };
+
+            delete conn;
+            json res = {{"success", true}, {"data", cert}};
+            return jsonResponse(200, res);
+
+        } catch (const exception& e) {
+            return errorResponse(500, string("Error: ") + e.what());
+        }
+    });
+
+    // ============================================================
+    // START SERVER
 // ============================================================
 
 cout << "[OK] All routes configured. Server ready!" << endl;

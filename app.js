@@ -148,6 +148,7 @@ async function login() {
     const username = document.getElementById('loginUsername').value.trim();
     const password = document.getElementById('loginPassword').value;
     const errEl = document.getElementById('loginError');
+    const loginBtn = document.querySelector('#loginModal .btn-primary');
     errEl.style.display = 'none';
 
     if (!username || !password) {
@@ -157,11 +158,19 @@ async function login() {
     }
 
     try {
+        // Show loading state
+        loginBtn.disabled = true;
+        loginBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Signing In...';
+
         const result = await EventAPI.login(username, password, selectedRole);
         currentUser = result.user;
         currentToken = result.token;
         Storage.set('currentUser', currentUser);
         Storage.set('authToken', currentToken);
+
+        // Clear form fields
+        document.getElementById('loginUsername').value = '';
+        document.getElementById('loginPassword').value = '';
 
         closeModal('loginModal');
         updateAuthUI();
@@ -170,15 +179,21 @@ async function login() {
         // Navigate to appropriate dashboard
         if (currentUser.role === 'admin') navigateTo('admin');
         else if (currentUser.role === 'organizer') navigateTo('organizer');
+        else navigateTo('home');
     } catch (err) {
         errEl.textContent = err.message;
         errEl.style.display = 'block';
+    } finally {
+        // Reset button state
+        loginBtn.disabled = false;
+        loginBtn.innerHTML = '<i class="fas fa-sign-in-alt"></i> Sign In';
     }
 }
 
 async function register() {
     const errEl = document.getElementById('registerError');
     const successEl = document.getElementById('registerSuccess');
+    const registerBtn = document.querySelector('#registerModal .btn-primary');
     errEl.style.display = 'none';
     successEl.style.display = 'none';
 
@@ -213,6 +228,10 @@ async function register() {
     }
 
     try {
+        // Show loading state
+        registerBtn.disabled = true;
+        registerBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating Account...';
+
         const result = await EventAPI.register(data);
         successEl.textContent = result.message;
         successEl.style.display = 'block';
@@ -225,11 +244,25 @@ async function register() {
         Storage.set('currentUser', currentUser);
         Storage.set('authToken', currentToken);
         updateAuthUI();
+
+        // Clear form fields
+        document.getElementById('regStudentId').value = '';
+        document.getElementById('regUsername').value = '';
+        document.getElementById('regPassword').value = '';
+        document.getElementById('regEmail').value = '';
+        document.getElementById('regFullName').value = '';
+        document.getElementById('regDepartment').value = '';
+        document.getElementById('regYear').value = '';
+
         closeModal('registerModal');
         navigateTo('home');
     } catch (err) {
         errEl.textContent = err.message;
         errEl.style.display = 'block';
+    } finally {
+        // Reset button state
+        registerBtn.disabled = false;
+        registerBtn.innerHTML = '<i class="fas fa-user-plus"></i> Create Account';
     }
 }
 
@@ -246,6 +279,18 @@ function logout() {
     updateAuthUI();
     navigateTo('home');
     showToast('Logged out successfully', 'info');
+}
+
+// ============================================================
+// AUTH HELPERS
+// ============================================================
+function togglePasswordVisibility(inputId) {
+    const input = document.getElementById(inputId);
+    const isPassword = input.type === 'password';
+    input.type = isPassword ? 'text' : 'password';
+    event.target.closest('button').innerHTML = isPassword
+        ? '<i class="fas fa-eye-slash"></i>'
+        : '<i class="fas fa-eye"></i>';
 }
 
 function selectRole(btn) {
@@ -1056,6 +1101,22 @@ async function issueCertificate(registrationId, eventId) {
 function showModal(id) {
     const modal = document.getElementById(id);
     modal.classList.add('active');
+
+    // Reset form states when opening modals
+    if (id === 'loginModal') {
+        document.getElementById('loginError').style.display = 'none';
+        document.getElementById('loginUsername').value = '';
+        document.getElementById('loginPassword').value = '';
+        // Reset role to student
+        document.querySelectorAll('.role-btn').forEach(btn => btn.classList.remove('active'));
+        document.querySelector('[data-role="student"]').classList.add('active');
+        selectedRole = 'student';
+    }
+    if (id === 'registerModal') {
+        document.getElementById('registerError').style.display = 'none';
+        document.getElementById('registerSuccess').style.display = 'none';
+    }
+
     if (id === 'createEventModal') prepareCreateEventModal();
     document.body.style.overflow = 'hidden';
 }

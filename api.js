@@ -99,17 +99,33 @@ const EventAPI = {
     async login(username, password, role) {
         const res = await API.post('/auth/login', { username, password, role });
         if (res.ok && res.data.success) return res.data;
-        // backend error or offline
-        const fallbackUser = MOCK_USERS[username];
+
+        // backend error or offline - try mock fallback
+        let fallbackUser = MOCK_USERS[username];
+
+        // If not found by username, try to find by email
+        if (!fallbackUser) {
+            fallbackUser = Object.values(MOCK_USERS).find(u => u.email === username);
+        }
+
         if (fallbackUser && fallbackUser.password === password && fallbackUser.role === role) {
             const token = 'mock_token_' + Date.now();
             return {
                 success: true,
                 token,
-                user: { id: fallbackUser.id, username, full_name: fallbackUser.full_name, email: fallbackUser.email, role }
+                user: {
+                    id: fallbackUser.id,
+                    username: fallbackUser.username,
+                    full_name: fallbackUser.full_name,
+                    email: fallbackUser.email,
+                    role,
+                    department: fallbackUser.department || 'N/A',
+                    year: fallbackUser.year || 0
+                }
             };
         }
-        const msg = res.data?.error || res.error || 'Login failed';
+
+        const msg = res.data?.error || res.error || 'Login failed. Please check your credentials.';
         throw new Error(msg);
     },
 
