@@ -558,6 +558,17 @@ async function registerForEvent(eventId) {
     try {
         await EventAPI.register_event(eventId);
         showToast('Successfully registered! 🎉', 'success');
+
+        // Refresh all events data for real-time updates
+        allEvents = await EventAPI.getEvents();
+
+        // Update admin dashboard if open
+        const adminPage = document.getElementById('page-admin');
+        if (adminPage && adminPage.classList.contains('active')) {
+            await loadAdminDashboard();
+        }
+
+        // Update event detail modal
         await openEventDetail(eventId);
     } catch (err) {
         showToast(err.message, 'error');
@@ -569,6 +580,23 @@ async function cancelRegistration(eventId) {
     try {
         await EventAPI.cancelRegistration(eventId);
         showToast('Registration cancelled', 'info');
+
+        // Refresh all events data for real-time updates
+        allEvents = await EventAPI.getEvents();
+
+        // Update admin dashboard if open
+        const adminPage = document.getElementById('page-admin');
+        if (adminPage && adminPage.classList.contains('active')) {
+            await loadAdminDashboard();
+        }
+
+        // Update my events if open
+        const myEventsPage = document.getElementById('page-my-events');
+        if (myEventsPage && myEventsPage.classList.contains('active')) {
+            await loadMyEvents();
+        }
+
+        // Update event detail modal
         await openEventDetail(eventId);
     } catch (err) {
         showToast(err.message, 'error');
@@ -854,6 +882,7 @@ async function deleteEvent(id) {
 // ============================================================
 async function viewRegistrations(eventId) {
     showModal('registrationsModal');
+    document.getElementById('registrationsModal').setAttribute('data-event-id', eventId);
     document.getElementById('registrationsContent').innerHTML = '<div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Loading registrations...</div>';
 
     try {
@@ -932,6 +961,18 @@ async function markAttendance(regId, status) {
                     registration.certificate_issued = true;
                 }
                 break;
+            }
+        }
+
+        // Refresh events after marking attendance
+        allEvents = await EventAPI.getEvents();
+
+        // Refresh registrations modal to show updated status
+        const modal = document.getElementById('registrationsModal');
+        if (modal && modal.classList.contains('active')) {
+            const eventId = parseInt(modal.getAttribute('data-event-id') || '0');
+            if (eventId > 0) {
+                await viewRegistrations(eventId);
             }
         }
     } catch (e) {
