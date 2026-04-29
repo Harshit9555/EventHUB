@@ -27,9 +27,16 @@ target_link_libraries(college_event_server
     OpenSSL::SSL
     OpenSSL::Crypto
     Threads::Threads
-    ws2_32
-    mswsock
 )
+
+if (WIN32)
+    # Use compiler-appropriate Winsock libraries on Windows.
+    if (MINGW)
+        target_link_libraries(college_event_server ws2_32 mswsock)
+    else()
+        target_link_libraries(college_event_server ws2_32.lib mswsock.lib)
+    endif()
+endif()
 
 # Compiler flags
 target_compile_options(college_event_server PRIVATE

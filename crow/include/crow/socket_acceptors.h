@@ -36,16 +36,25 @@ namespace crow
 
         int16_t port() const
         {
-            return acceptor_.local_endpoint().port();
+            error_code ec;
+            auto ep = acceptor_.local_endpoint(ec);
+            if (ec) return 0;
+            return static_cast<int16_t>(ep.port());
         }
         std::string address() const
         {
-            return acceptor_.local_endpoint().address().to_string();
+            error_code ec;
+            auto ep = acceptor_.local_endpoint(ec);
+            if (ec) return "0.0.0.0";
+            return ep.address().to_string();
         }
         std::string url_display(bool ssl_used) const
         {
-            auto address = acceptor_.local_endpoint().address();
-            return (ssl_used ? "https://" : "http://") + (address.is_v4() ? address.to_string() : "[" + address.to_string() + "]") + ":" + std::to_string(acceptor_.local_endpoint().port());
+            error_code ec;
+            auto ep = acceptor_.local_endpoint(ec);
+            if (ec) return (ssl_used ? "https://" : "http://") + std::string("0.0.0.0:0");
+            auto addr = ep.address();
+            return (ssl_used ? "https://" : "http://") + (addr.is_v4() ? addr.to_string() : "[" + addr.to_string() + "]") + ":" + std::to_string(ep.port());
         }
         tcp::acceptor& raw_acceptor()
         {
@@ -53,7 +62,8 @@ namespace crow
         }
         endpoint local_endpoint() const
         {
-            return acceptor_.local_endpoint();
+            error_code ec;
+            return acceptor_.local_endpoint(ec);
         }
         inline static tcp::acceptor::reuse_address reuse_address_option() { return tcp::acceptor::reuse_address(true); }
     };

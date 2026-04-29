@@ -217,10 +217,10 @@
               </div>
               <div class="feature-card">
                 <div class="feature-icon">
-                  <i class="fas fa-certificate"></i>
+                  <i class="fas fa-fire"></i>
                 </div>
-                <h3>Digital Certificates</h3>
-                <p>Receive certificates for attended events automatically.</p>
+                <h3>Weekly Event Highlights</h3>
+                <p>See your nearest upcoming event and personalized activity cues.</p>
               </div>
               <div class="feature-card">
                 <div class="feature-icon"><i class="fas fa-chart-bar"></i></div>
@@ -290,19 +290,27 @@
         <div class="page-header">
           <div class="container">
             <h1>My Events</h1>
-            <p>Track your event registrations and certificates</p>
+            <p>Track your registrations, attendance, and event highlights</p>
           </div>
         </div>
         <div class="container">
           <div class="my-events-tabs">
-            <button class="tab-btn active" onclick="showTab('registered')">
+            <button
+              class="tab-btn active"
+              data-tab="registered"
+              onclick="showTab('registered')"
+            >
               Registered
             </button>
-            <button class="tab-btn" onclick="showTab('attended')">
+            <button class="tab-btn" data-tab="attended" onclick="showTab('attended')">
               Attended
             </button>
-            <button class="tab-btn" onclick="showTab('certificates')">
-              Certificates
+            <button
+              class="tab-btn"
+              data-tab="highlights"
+              onclick="showTab('highlights')"
+            >
+              Highlights
             </button>
           </div>
           <div id="myEventsGrid" class="my-events-grid">
@@ -398,10 +406,12 @@
           <h2>Welcome Back</h2>
           <p>Sign in to your account</p>
         </div>
+        <form onsubmit="event.preventDefault(); login()">
         <div class="form-group">
           <label>Role</label>
           <div class="role-selector">
             <button
+              type="button"
               class="role-btn active"
               data-role="student"
               onclick="selectRole(this)"
@@ -409,6 +419,7 @@
               <i class="fas fa-user-graduate"></i> Student
             </button>
             <button
+              type="button"
               class="role-btn"
               data-role="organizer"
               onclick="selectRole(this)"
@@ -416,6 +427,7 @@
               <i class="fas fa-chalkboard-teacher"></i> Organizer
             </button>
             <button
+              type="button"
               class="role-btn"
               data-role="admin"
               onclick="selectRole(this)"
@@ -458,9 +470,10 @@
           </div>
         </div>
         <div id="loginError" class="form-error" style="display: none"></div>
-        <button class="btn btn-primary btn-block" onclick="login()">
+        <button type="submit" class="btn btn-primary btn-block">
           <i class="fas fa-sign-in-alt"></i> Sign In
         </button>
+        </form>
         <div class="modal-footer-text">
           Don't have an account?
           <a href="#" onclick="switchModal('loginModal', 'registerModal')"
@@ -488,6 +501,7 @@
           <h2>Create Account</h2>
           <p>Join the college event community</p>
         </div>
+        <form onsubmit="event.preventDefault(); register()">
         <div class="form-row">
           <div class="form-group">
             <label>Student ID</label>
@@ -524,6 +538,7 @@
             id="regEmail"
             class="form-input"
             placeholder="john@student.edu"
+            autocomplete="email"
           />
         </div>
         <div class="form-row">
@@ -578,9 +593,10 @@
           class="form-success"
           style="display: none"
         ></div>
-        <button class="btn btn-primary btn-block" onclick="register()">
+        <button type="submit" class="btn btn-primary btn-block">
           <i class="fas fa-user-plus"></i> Create Account
         </button>
+        </form>
         <div class="modal-footer-text">
           Already registered?
           <a href="#" onclick="switchModal('registerModal', 'loginModal')"
@@ -692,7 +708,7 @@
           class="form-success"
           style="display: none"
         ></div>
-        <button class="btn btn-primary btn-block" onclick="createEvent()">
+        <button class="btn btn-primary btn-block" onclick="handleCreateEvent()">
           <i class="fas fa-plus"></i> Create Event
         </button>
       </div>
@@ -752,17 +768,6 @@
       </div>
     </div>
 
-    <!-- CERTIFICATE MODAL -->
-    <div id="certificateModal" class="modal">
-      <div class="modal-overlay" onclick="closeModal('certificateModal')"></div>
-      <div class="modal-content modal-xl">
-        <button class="modal-close" onclick="closeModal('certificateModal')">
-          <i class="fas fa-times"></i>
-        </button>
-        <div id="certificateContent">Loading...</div>
-      </div>
-    </div>
-
     <!-- TOAST NOTIFICATION -->
     <div id="toast" class="toast"></div>
 
@@ -800,6 +805,5 @@
 
     <script src="api.js"></script>
     <script src="app.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   </body>
 </html>

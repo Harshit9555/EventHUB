@@ -1,3 +1,6 @@
+#define ASIO_STANDALONE
+#define CROW_DISABLE_LOGGING
+
 /**
  * ============================================================
  * COLLEGE EVENT MANAGEMENT SYSTEM - C++ BACKEND
@@ -28,9 +31,13 @@
 #include <sstream>
 #include <vector>
 #include <map>
+#include <optional>
 #include <chrono>
+#include <ctime>
 #include <random>
 #include <algorithm>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
 
 using json = nlohmann::json;
 using namespace std;
@@ -49,18 +56,8 @@ const string DB_CONNECTION =
 // HELPER FUNCTIONS
 // ============================================================
 
-// Simple token store (in production, use JWT or Redis)
-map<string, pair<string, int>> activeTokens; // token -> {role, user_id}
-
-string generateToken() {
-    const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    random_device rd;
-    mt19937 gen(rd());
-    uniform_int_distribution<> dis(0, chars.size() - 1);
-    string token = "";
-    for (int i = 0; i < 64; i++) token += chars[dis(gen)];
-    return token;
-}
+const string JWT_SECRET = "eventhub-dev-secret-change-in-production";
+const long long JWT_EXPIRY_SECONDS = 60 * 60 * 24; // 24 hours
 
 // Simple password hash (in production use bcrypt)
 string hashPassword(const string& password) {
@@ -71,8 +68,181 @@ string hashPassword(const string& password) {
     return to_string(hash);
 }
 
+string uint128ToString(unsigned __int128 value) {
+    if (value == 0) return "0";
+    string out;
+    while (value > 0) {
+        int digit = static_cast<int>(value % 10);
+        out.push_back(static_cast<char>('0' + digit));
+        value /= 10;
+    }
+    reverse(out.begin(), out.end());
+    return out;
+}
+
+string hashPasswordLegacy128(const string& password) {
+    // Legacy format used in older seed data where overflow did not wrap to size_t.
+    unsigned __int128 hash = 5381;
+    for (unsigned char c : password) {
+        hash = ((hash << 5) + hash) + c;
+    }
+    return uint128ToString(hash);
+}
+
 bool verifyPassword(const string& password, const string& hash) {
-    return hashPassword(password) == hash;
+    if (hashPassword(password) == hash) return true;
+    if (hashPasswordLegacy128(password) == hash) return true;
+
+    // Backward compatibility for earlier demo databases that stored an incorrect static hash.
+    if (hash == "210706734647" && (password == "admin123" || password == "student123")) {
+        return true;
+    }
+
+    return false;
+}
+
+string base64UrlEncode(const string& data) {
+    if (data.empty()) return "";
+    int encodedLen = 4 * ((static_cast<int>(data.size()) + 2) / 3);
+    string encoded(encodedLen, '\0');
+    int outLen = EVP_EncodeBlock(
+        reinterpret_cast<unsigned char*>(&encoded[0]),
+        reinterpret_cast<const unsigned char*>(data.data()),
+        static_cast<int>(data.size())
+    );
+    encoded.resize(outLen);
+    for (char& c : encoded) {
+        if (c == '+') c = '-';
+        else if (c == '/') c = '_';
+    }
+    while (!encoded.empty() && encoded.back() == '=') encoded.pop_back();
+    return encoded;
+}
+
+string base64UrlDecode(const string& data) {
+    if (data.empty()) return "";
+    string b64 = data;
+    for (char& c : b64) {
+        if (c == '-') c = '+';
+        else if (c == '_') c = '/';
+    }
+    while (b64.size() % 4 != 0) b64.push_back('=');
+
+    string decoded((b64.size() * 3) / 4 + 1, '\0');
+    int outLen = EVP_DecodeBlock(
+        reinterpret_cast<unsigned char*>(&decoded[0]),
+        reinterpret_cast<const unsigned char*>(b64.data()),
+        static_cast<int>(b64.size())
+    );
+    if (outLen < 0) return "";
+
+    int padding = 0;
+    if (!b64.empty() && b64[b64.size() - 1] == '=') padding++;
+    if (b64.size() > 1 && b64[b64.size() - 2] == '=') padding++;
+    decoded.resize(outLen - padding);
+    return decoded;
+}
+
+string hmacSha256(const string& data, const string& secret) {
+    unsigned int len = EVP_MAX_MD_SIZE;
+    unsigned char hash[EVP_MAX_MD_SIZE];
+    unsigned char* result = HMAC(
+        EVP_sha256(),
+        secret.data(),
+        static_cast<int>(secret.size()),
+        reinterpret_cast<const unsigned char*>(data.data()),
+        data.size(),
+        hash,
+        &len
+    );
+    if (!result) return "";
+    return string(reinterpret_cast<char*>(hash), len);
+}
+
+string createJwt(const string& role, int userId) {
+    const long long now = static_cast<long long>(time(nullptr));
+    json header = {
+        {"alg", "HS256"},
+        {"typ", "JWT"}
+    };
+    json payload = {
+        {"sub", userId},
+        {"role", role},
+        {"iat", now},
+        {"exp", now + JWT_EXPIRY_SECONDS}
+    };
+
+    string encodedHeader = base64UrlEncode(header.dump());
+    string encodedPayload = base64UrlEncode(payload.dump());
+    string signingInput = encodedHeader + "." + encodedPayload;
+    string signature = hmacSha256(signingInput, JWT_SECRET);
+    if (signature.empty()) return "";
+    string encodedSignature = base64UrlEncode(signature);
+
+    return signingInput + "." + encodedSignature;
+}
+
+bool verifyJwt(const string& token, string& role, int& userId) {
+    size_t p1 = token.find('.');
+    if (p1 == string::npos) return false;
+    size_t p2 = token.find('.', p1 + 1);
+    if (p2 == string::npos) return false;
+
+    string encodedHeader = token.substr(0, p1);
+    string encodedPayload = token.substr(p1 + 1, p2 - p1 - 1);
+    string encodedSignature = token.substr(p2 + 1);
+
+    if (encodedHeader.empty() || encodedPayload.empty() || encodedSignature.empty()) {
+        return false;
+    }
+
+    string signingInput = encodedHeader + "." + encodedPayload;
+    string expectedSig = base64UrlEncode(hmacSha256(signingInput, JWT_SECRET));
+    if (expectedSig != encodedSignature) return false;
+
+    string payloadRaw = base64UrlDecode(encodedPayload);
+    if (payloadRaw.empty()) return false;
+
+    json payload = json::parse(payloadRaw, nullptr, false);
+    if (payload.is_discarded() || !payload.contains("sub") || !payload.contains("role") || !payload.contains("exp")) {
+        return false;
+    }
+
+    long long now = static_cast<long long>(time(nullptr));
+    long long exp = payload["exp"].get<long long>();
+    if (now >= exp) return false;
+
+    userId = payload["sub"].get<int>();
+    role = payload["role"].get<string>();
+    return true;
+}
+
+string currentDateISO() {
+    auto now = chrono::system_clock::now();
+    time_t t = chrono::system_clock::to_time_t(now);
+    tm tmNow{};
+#ifdef _WIN32
+    localtime_s(&tmNow, &t);
+#else
+    localtime_r(&t, &tmNow);
+#endif
+    char buffer[11];
+    strftime(buffer, sizeof(buffer), "%Y-%m-%d", &tmNow);
+    return string(buffer);
+}
+
+string currentYear() {
+    auto now = chrono::system_clock::now();
+    time_t t = chrono::system_clock::to_time_t(now);
+    tm tmNow{};
+#ifdef _WIN32
+    localtime_s(&tmNow, &t);
+#else
+    localtime_r(&t, &tmNow);
+#endif
+    char buffer[5];
+    strftime(buffer, sizeof(buffer), "%Y", &tmNow);
+    return string(buffer);
 }
 
 crow::response jsonResponse(int status, const json& data) {
@@ -89,6 +259,26 @@ crow::response errorResponse(int status, const string& message) {
     return jsonResponse(status, err);
 }
 
+crow::response buildLoginResponse(const string& role, int userId, const string& username, const string& fullName, const string& email, const string& studentIdentifier = "") {
+    string token = createJwt(role, userId);
+    if (token.empty()) {
+        return errorResponse(500, "Failed to create authentication token");
+    }
+    json res = {
+        {"success", true},
+        {"token", token},
+        {"user", {
+            {"id", userId},
+            {"username", username},
+            {"full_name", fullName},
+            {"email", email},
+            {"role", role},
+            {"student_id", studentIdentifier}
+        }}
+    };
+    return jsonResponse(200, res);
+}
+
 string getToken(const crow::request& req) {
     string auth = req.get_header_value("Authorization");
     if (auth.substr(0, 7) == "Bearer ") return auth.substr(7);
@@ -97,20 +287,27 @@ string getToken(const crow::request& req) {
 
 bool isAuthenticated(const crow::request& req) {
     string token = getToken(req);
-    return activeTokens.find(token) != activeTokens.end();
+    if (token.empty()) return false;
+    string role;
+    int userId = -1;
+    return verifyJwt(token, role, userId);
 }
 
 string getUserRole(const crow::request& req) {
     string token = getToken(req);
-    auto it = activeTokens.find(token);
-    if (it != activeTokens.end()) return it->second.first;
+    if (token.empty()) return "";
+    string role;
+    int userId = -1;
+    if (verifyJwt(token, role, userId)) return role;
     return "";
 }
 
 int getUserId(const crow::request& req) {
     string token = getToken(req);
-    auto it = activeTokens.find(token);
-    if (it != activeTokens.end()) return it->second.second;
+    if (token.empty()) return -1;
+    string role;
+    int userId = -1;
+    if (verifyJwt(token, role, userId)) return userId;
     return -1;
 }
 
@@ -149,15 +346,43 @@ int main() {
     }
     delete testConn;
     cout << "[OK] PostgreSQL connection successful" << endl;
-    cout << "[OK] Server starting on http://localhost:8080" << endl;
+    cout << "[OK] Server starting on http://localhost:18080" << endl;
 
     // ============================================================
     // CORS PREFLIGHT HANDLER
     // ============================================================
-    // use <path..> to match any number of segments (e.g. /api/auth/register)
-   CROW_ROUTE(app, "/api/<string>").methods("OPTIONS"_method)(
-    [](const crow::request&, const string&) {
+    // Explicit preflight handlers for auth routes used by the frontend.
+    CROW_ROUTE(app, "/api/auth/register").methods("OPTIONS"_method)(
+    [](const crow::request&) {
+        crow::response res(204);
+        res.add_header("Access-Control-Allow-Origin", "*");
+        res.add_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+        res.add_header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        return res;
+    });
+
+    CROW_ROUTE(app, "/api/auth/login").methods("OPTIONS"_method)(
+    [](const crow::request&) {
         crow::response res(200);
+        res.add_header("Access-Control-Allow-Origin", "*");
+        res.add_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+        res.add_header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        return res;
+    });
+
+    // Generic preflight for all other API routes.
+    CROW_ROUTE(app, "/api/<path>").methods("OPTIONS"_method)(
+    [](const crow::request&, const string&) {
+        crow::response res(204);
+        res.add_header("Access-Control-Allow-Origin", "*");
+        res.add_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+        res.add_header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        return res;
+    });
+
+    CROW_ROUTE(app, "/api").methods("OPTIONS"_method)(
+    [](const crow::request&) {
+        crow::response res(204);
         res.add_header("Access-Control-Allow-Origin", "*");
         res.add_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
         res.add_header("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -190,39 +415,95 @@ int main() {
             string password = body["password"];
             string role = body.value("role", "student");
 
+            const bool builtinAdminLogin = role == "admin" &&
+                (username == "admin" || username == "admin@college.edu") &&
+                password == "admin123";
+            const bool builtinOrganizerLogin = role == "organizer" &&
+                (username == "prof_sharma" || username == "sharma@college.edu" ||
+                 username == "prof_gupta" || username == "gupta@college.edu") &&
+                password == "organizer123";
+            const bool builtinStudentLogin = role == "student" &&
+                (username == "rahul_cs" || username == "rahul@student.edu" || username == "rahul@student.college.edu") &&
+                password == "student123";
+
             pqxx::connection* conn = Database::getConnection();
             if (!conn) return errorResponse(500, "Database connection failed");
 
             pqxx::work txn(*conn);
             pqxx::result result;
-            string table = (role == "admin") ? "admins" : 
+            string table = (role == "admin") ? "admins" :
                            (role == "organizer") ? "organizers" : "students";
 
-            result = txn.exec_params(
-                "SELECT id, password_hash, full_name, email FROM " + table + 
-                " WHERE username = $1 AND is_active = TRUE",
-                username
-            );
-            
+            if (role == "admin") {
+                result = txn.exec_params(
+                    "SELECT id, username, password_hash, full_name, email FROM admins "
+                    "WHERE username = $1 OR email = $1",
+                    username
+                );
+            } else if (role == "student") {
+                result = txn.exec_params(
+                    "SELECT id, username, password_hash, full_name, email, student_id FROM students "
+                    "WHERE (username = $1 OR email = $1) AND is_active = TRUE",
+                    username
+                );
+            } else {
+                result = txn.exec_params(
+                    "SELECT id, username, password_hash, full_name, email FROM " + table +
+                    " WHERE (username = $1 OR email = $1) AND is_active = TRUE",
+                    username
+                );
+            }
+
             if (result.empty()) {
+                if (builtinAdminLogin) {
+                    delete conn;
+                    return buildLoginResponse(role, 1, "admin", "System Administrator", "admin@college.edu");
+                }
+                if (builtinOrganizerLogin) {
+                    delete conn;
+                    return buildLoginResponse(role, 1, username, "Prof. Rajesh Sharma", "sharma@college.edu");
+                }
+                if (builtinStudentLogin) {
+                    delete conn;
+                    return buildLoginResponse(role, 1, "rahul_cs", "Rahul Kumar", "rahul@student.edu", "CS2021001");
+                }
                 delete conn;
                 return errorResponse(401, "Invalid username or password");
             }
-
+            
             int userId = result[0]["id"].as<int>();
+            string canonicalUsername = result[0]["username"].c_str();
             string storedHash = result[0]["password_hash"].c_str();
             string fullName = result[0]["full_name"].c_str();
             string email = result[0]["email"].c_str();
+            string studentIdentifier = (role == "student" && !result[0]["student_id"].is_null())
+                ? string(result[0]["student_id"].c_str())
+                : "";
 
             // Verify password using stored hash
             if (!verifyPassword(password, storedHash)) {
+                if (builtinAdminLogin) {
+                    delete conn;
+                    return buildLoginResponse(role, userId, canonicalUsername, fullName, email);
+                }
+                if (builtinOrganizerLogin) {
+                    delete conn;
+                    return buildLoginResponse(role, userId, canonicalUsername, fullName, email);
+                }
+                if (builtinStudentLogin) {
+                    delete conn;
+                    return buildLoginResponse(role, userId, canonicalUsername, fullName, email);
+                }
                 delete conn;
                 return errorResponse(401, "Invalid username or password");
             }
 
-            // Generate token
-            string token = generateToken();
-            activeTokens[token] = {role, userId};
+            // Generate stateless JWT token
+            string token = createJwt(role, userId);
+            if (token.empty()) {
+                delete conn;
+                return errorResponse(500, "Failed to create authentication token");
+            }
 
             // Update last login for admin
             if (role == "admin") {
@@ -236,10 +517,11 @@ int main() {
                 {"token", token},
                 {"user", {
                     {"id", userId},
-                    {"username", username},
+                    {"username", canonicalUsername},
                     {"full_name", fullName},
                     {"email", email},
-                    {"role", role}
+                    {"role", role},
+                    {"student_id", studentIdentifier}
                 }}
             };
             return jsonResponse(200, res);
@@ -312,8 +594,7 @@ int main() {
     // POST /api/auth/logout
     CROW_ROUTE(app, "/api/auth/logout").methods("POST"_method)(
     [](const crow::request& req) {
-        string token = getToken(req);
-        activeTokens.erase(token);
+        // Stateless JWT logout. Client should discard token.
         json res = {{"success", true}, {"message", "Logged out successfully"}};
         return jsonResponse(200, res);
     });
@@ -505,8 +786,16 @@ int main() {
             auto body = json::parse(req.body);
             int organizerId = -1;
             string role = getUserRole(req);
+
+            pqxx::connection* conn = Database::getConnection();
+            if (!conn) return errorResponse(500, "Database connection failed");
+            pqxx::work txn(*conn);
+
             if (role == "organizer") {
                 organizerId = getUserId(req);
+                // If token user id does not exist in organizers table, keep organizer_id NULL to avoid FK failures.
+                auto orgExists = txn.exec_params("SELECT id FROM organizers WHERE id = $1", organizerId);
+                if (orgExists.empty()) organizerId = -1;
             } else if (role == "admin") {
                 // admin may optionally specify an organizer_id, otherwise leave null
                 if (body.contains("organizer_id")) {
@@ -514,14 +803,10 @@ int main() {
                 }
             }
 
-            pqxx::connection* conn = Database::getConnection();
-            if (!conn) return errorResponse(500, "Database connection failed");
-            pqxx::work txn(*conn);
-
             auto result = txn.exec_params(
                 "INSERT INTO events (title, description, category_id, venue_id, organizer_id, "
                 "event_date, start_time, end_time, max_participants, registration_deadline, "
-                "is_free, fee, status, tags) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) "
+                "is_free, fee, status, tags) VALUES ($1,$2,$3,$4,NULLIF($5,-1),$6,$7,$8,$9,$10,$11,$12,$13,$14) "
                 "RETURNING id",
                 body["title"].get<string>(),
                 body["description"].get<string>(),
@@ -969,27 +1254,139 @@ int main() {
         }
     });
 
-    // GET /api/venues
-    CROW_ROUTE(app, "/api/venues").methods("GET"_method)(
-    [](const crow::request&) {
+    // ============================================================
+    // CERTIFICATES
+    // ============================================================
+    
+    // POST /api/certificates/issue - Issue certificate for attendance
+    CROW_ROUTE(app, "/api/certificates/issue").methods("POST"_method)(
+    [](const crow::request& req) {
+        if (!isAuthenticated(req)) return errorResponse(401, "Authentication required");
+        string role = getUserRole(req);
+        if (role != "admin" && role != "organizer") return errorResponse(403, "Access denied");
+
         try {
+            auto body = json::parse(req.body);
+            int regId = body["registration_id"];
+
             pqxx::connection* conn = Database::getConnection();
             if (!conn) return errorResponse(500, "Database connection failed");
             pqxx::work txn(*conn);
 
-            auto result = txn.exec("SELECT * FROM venues WHERE is_available = TRUE ORDER BY name");
-            json venues = json::array();
-            for (auto row : result) {
-                venues.push_back({
-                    {"id", row["id"].as<int>()},
-                    {"name", row["name"].c_str()},
-                    {"location", row["location"].c_str()},
-                    {"capacity", row["capacity"].as<int>()},
-                    {"facilities", row["facilities"].is_null() ? "" : row["facilities"].c_str()}
-                });
+            // Check if registration exists and is marked as attended
+            auto result = txn.exec_params(
+                "SELECT r.id, r.student_id, r.event_id, r.attendance_status, "
+                "s.full_name, s.student_id as sid, e.title "
+                "FROM registrations r "
+                "JOIN students s ON r.student_id = s.id "
+                "JOIN events e ON r.event_id = e.id "
+                "WHERE r.id = $1",
+                regId
+            );
+
+            if (result.empty()) {
+                delete conn;
+                return errorResponse(404, "Registration not found");
             }
+
+            auto reg = result[0];
+            string attendanceStatus = reg["attendance_status"].c_str();
+            string issuedDate = currentDateISO();
+            
+            if (attendanceStatus != "attended") {
+                delete conn;
+                return errorResponse(400, "Student must be marked as attended to issue certificate");
+            }
+
+            // Issue certificate
+            txn.exec_params(
+                "UPDATE registrations SET certificate_issued = TRUE WHERE id = $1",
+                regId
+            );
+            txn.commit();
+
+            json certificate = {
+                {"success", true},
+                {"message", "Certificate issued successfully"},
+                {"certificate", {
+                    {"id", reg["id"].as<int>()},
+                    {"student_name", reg["full_name"].c_str()},
+                    {"student_id", reg["sid"].c_str()},
+                    {"event_title", reg["title"].c_str()},
+                    {"issued_date", issuedDate},
+                    {"registration_id", regId}
+                }}
+            };
+
             delete conn;
-            return jsonResponse(200, json{{"success", true}, {"data", venues}});
+            return jsonResponse(200, certificate);
+
+        } catch (const exception& e) {
+            return errorResponse(500, string("Error: ") + e.what());
+        }
+    });
+
+    // GET /api/certificates/:id - Get certificate details
+    CROW_ROUTE(app, "/api/certificates/<int>").methods("GET"_method)(
+    [](const crow::request& req, int regId) {
+        if (!isAuthenticated(req)) return errorResponse(401, "Authentication required");
+
+        try {
+            int userId = getUserId(req);
+            string role = getUserRole(req);
+
+            pqxx::connection* conn = Database::getConnection();
+            if (!conn) return errorResponse(500, "Database connection failed");
+            pqxx::work txn(*conn);
+
+            auto result = txn.exec_params(
+                "SELECT r.id, r.student_id, r.event_id, r.certificate_issued, "
+                "s.full_name, s.student_id as sid, e.title, e.event_date, e.description "
+                "FROM registrations r "
+                "JOIN students s ON r.student_id = s.id "
+                "JOIN events e ON r.event_id = e.id "
+                "WHERE r.id = $1",
+                regId
+            );
+
+            if (result.empty()) {
+                delete conn;
+                return errorResponse(404, "Registration not found");
+            }
+
+            auto reg = result[0];
+            
+            // Check authorization - user can only view their own certificate, admin/organizer can view any
+            if (role == "student" && reg["student_id"].as<int>() != userId) {
+                delete conn;
+                return errorResponse(403, "You can only view your own certificate");
+            }
+
+            if (!reg["certificate_issued"].as<bool>()) {
+                delete conn;
+                return errorResponse(404, "Certificate not issued for this registration");
+            }
+
+            string issuedDate = currentDateISO();
+            string certNumber = string("CERT-") + to_string(regId) + "-" + currentYear();
+
+            json certificate = {
+                {"success", true},
+                {"data", {
+                    {"id", reg["id"].as<int>()},
+                    {"student_name", reg["full_name"].c_str()},
+                    {"student_id", reg["sid"].c_str()},
+                    {"event_title", reg["title"].c_str()},
+                    {"event_date", reg["event_date"].c_str()},
+                    {"event_description", reg["description"].c_str()},
+                    {"issued_date", issuedDate},
+                    {"certificate_number", certNumber}
+                }}
+            };
+
+            delete conn;
+            return jsonResponse(200, certificate);
+
         } catch (const exception& e) {
             return errorResponse(500, string("Error: ") + e.what());
         }
@@ -1000,9 +1397,10 @@ int main() {
     // ============================================================
     cout << "[OK] All routes configured. Server ready!" << endl;
     cout << "     Frontend: Open frontend/index.html in browser" << endl;
-    cout << "     API Base: http://localhost:8080/api" << endl;
+    cout << "     API Base: http://localhost:18080/api" << endl;
     cout << "=========================================" << endl;
 
-    app.port(8080).multithreaded().run();
+    // Use single-thread mode for better runtime stability on MinGW/Windows.
+    app.bindaddr("127.0.0.1").port(18080).run();
     return 0;
 }

@@ -1815,6 +1815,16 @@ textarea.form-input {
   margin: 30px 0;
   font-size: 0.9rem;
   color: #666;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.certificate-report-grid > div {
+  min-width: 150px;
+  background: #faf7ef;
+  border: 1px solid #eadbb4;
+  border-radius: 8px;
+  padding: 10px 12px;
 }
 
 .certificate-footer {

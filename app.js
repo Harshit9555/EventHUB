@@ -13,6 +13,8 @@ let categories = [];
 let venues = [];
 let selectedRole = 'student';
 let activeTab = 'registered';
+let categoriesLoaded = false;
+let venuesLoaded = false;
 
 // ============================================================
 // INIT
@@ -66,6 +68,12 @@ window.addEventListener('DOMContentLoaded', async () => {
 // NAVIGATION
 // ============================================================
 function navigateTo(page) {
+    // Stop my events refresh if navigating away from that page
+    if (page !== 'my-events' && myEventsRefreshInterval) {
+        clearInterval(myEventsRefreshInterval);
+        myEventsRefreshInterval = null;
+    }
+    
     // Check auth for protected pages
     if ((page === 'my-events' || page === 'admin' || page === 'organizer') && !currentUser) {
         showModal('loginModal');
@@ -120,7 +128,9 @@ function updateAuthUI() {
         userEl.style.display = 'flex';
 
         document.getElementById('userName').textContent = currentUser.full_name || currentUser.username;
-        document.getElementById('userRole').textContent = currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1);
+        const roleText = currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1);
+        const offlineIndicator = currentUser.offline_mode ? ' (Offline)' : '';
+        document.getElementById('userRole').textContent = roleText + offlineIndicator;
 
         const avatar = document.getElementById('userAvatar');
         avatar.textContent = (currentUser.full_name || currentUser.username).charAt(0).toUpperCase();
@@ -134,6 +144,10 @@ function updateAuthUI() {
         }
         if (currentUser.role === 'organizer') {
             document.querySelectorAll('.nav-organizer-only').forEach(el => el.style.display = 'flex');
+        }
+        
+        if (currentUser.offline_mode) {
+            showToast('⚠️ You are using offline login. Some features may not be available.', 'warning');
         }
     } else {
         guestEl.style.display = 'flex';
@@ -272,7 +286,6 @@ function logout() {
     currentToken = null;
     Storage.remove('currentUser');
     Storage.remove('authToken');
-    MOCK.myRegistrations = [];
     // ensure dropdown is hidden when logging out
     const navUser = document.getElementById('navUser');
     if (navUser) navUser.classList.remove('open');
@@ -309,7 +322,12 @@ async function loadHomeData() {
 
 async function loadCategories() {
     try {
-        categories = await EventAPI.getCategories();
+        if (!categoriesLoaded) {
+            categories = await EventAPI.getCategories();
+            venues = await EventAPI.getVenues();
+            categoriesLoaded = true;
+            venuesLoaded = true;
+        }
         renderCategoriesGrid();
         populateCategoryFilters();
     } catch (e) {
@@ -606,21 +624,68 @@ async function cancelRegistration(eventId) {
 // ============================================================
 // MY EVENTS PAGE
 // ============================================================
+let myEventsRefreshInterval = null;
+
 async function loadMyEvents() {
     const grid = document.getElementById('myEventsGrid');
     grid.innerHTML = '<div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
     try {
         myRegistrations = await EventAPI.getMyRegistrations();
         renderMyEvents(activeTab);
+        
+        // Start auto-refresh while user is viewing this page
+        startMyEventsAutoRefresh();
     } catch (e) {
         grid.innerHTML = '<div class="empty-state"><div class="empty-state-icon">⚠️</div><h3>Failed to load</h3></div>';
     }
 }
 
+function startMyEventsAutoRefresh() {
+    // Stop any existing interval
+    if (myEventsRefreshInterval) clearInterval(myEventsRefreshInterval);
+    
+    // Refresh every 5 seconds when user is on My Events page
+    myEventsRefreshInterval = setInterval(async () => {
+        const pageEl = document.getElementById('page-my-events');
+        if (pageEl && pageEl.classList.contains('active')) {
+            try {
+                const updated = await EventAPI.getMyRegistrations();
+                // Check if anything changed (attendance_status or certificate_issued)
+                let changed = false;
+                if (updated.length === myRegistrations.length) {
+                    for (let i = 0; i < updated.length; i++) {
+                        if (updated[i].attendance_status !== myRegistrations[i].attendance_status ||
+                            updated[i].certificate_issued !== myRegistrations[i].certificate_issued) {
+                            changed = true;
+                            break;
+                        }
+                    }
+                } else {
+                    changed = true;
+                }
+                
+                if (changed) {
+                    myRegistrations = updated;
+                    renderMyEvents(activeTab);
+                    showToast('Your registrations updated! 🔄', 'info');
+                }
+            } catch (e) {
+                // Silent fail on auto-refresh
+            }
+        } else {
+            // Stop refresh if user navigated away
+            if (myEventsRefreshInterval) {
+                clearInterval(myEventsRefreshInterval);
+                myEventsRefreshInterval = null;
+            }
+        }
+    }, 5000); // 5 second interval
+}
+
 function showTab(tab) {
     activeTab = tab;
-    document.querySelectorAll('.tab-btn').forEach((btn, i) => {
-        btn.classList.toggle('active', ['registered', 'attended', 'certificates'][i] === tab);
+    document.querySelectorAll('.my-events-tabs .tab-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
     });
     renderMyEvents(tab);
 }
@@ -631,45 +696,111 @@ function renderMyEvents(tab) {
 
     if (tab === 'registered') events = myRegistrations.filter(r => r.attendance_status === 'registered');
     else if (tab === 'attended') events = myRegistrations.filter(r => r.attendance_status === 'attended');
-    else if (tab === 'certificates') events = myRegistrations.filter(r => r.certificate_issued);
+    else if (tab === 'highlights') {
+        const upcoming = myRegistrations
+            .filter(r => r.attendance_status === 'registered')
+            .sort((a, b) => new Date(a.event_date) - new Date(b.event_date));
+
+        const attendedCount = myRegistrations.filter(r => r.attendance_status === 'attended').length;
+        const nextEvent = upcoming[0] || null;
+        const toDate = nextEvent ? new Date(nextEvent.event_date) : null;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        let daysLeft = null;
+        if (toDate) {
+            toDate.setHours(0, 0, 0, 0);
+            daysLeft = Math.max(0, Math.ceil((toDate - today) / (1000 * 60 * 60 * 24)));
+        }
+
+        grid.innerHTML = `
+            <div class="stats-grid" style="margin-bottom:16px">
+                <div class="stat-card">
+                    <i class="fas fa-calendar-check stat-card-icon"></i>
+                    <div class="stat-card-value">${myRegistrations.length}</div>
+                    <div class="stat-card-label">Total Registrations</div>
+                </div>
+                <div class="stat-card">
+                    <i class="fas fa-check-circle stat-card-icon"></i>
+                    <div class="stat-card-value">${attendedCount}</div>
+                    <div class="stat-card-label">Events Attended</div>
+                </div>
+                <div class="stat-card">
+                    <i class="fas fa-hourglass-half stat-card-icon"></i>
+                    <div class="stat-card-value">${upcoming.length}</div>
+                    <div class="stat-card-label">Upcoming Events</div>
+                </div>
+            </div>
+
+            <div class="my-event-card" style="border-left: 4px solid var(--primary)">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                    <h3 style="margin:0">Your Next Event Spotlight</h3>
+                    <span class="event-category" style="padding:4px 10px">${nextEvent ? `${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : 'No upcoming event'}</span>
+                </div>
+                ${nextEvent ? `
+                    <p style="margin:10px 0 0 0; color:var(--text-muted)"><strong>${nextEvent.event_title}</strong></p>
+                    <p style="margin:6px 0 0 0; color:var(--text-muted)">
+                        <i class="fas fa-calendar"></i> ${formatDate(nextEvent.event_date)}
+                        &nbsp;•&nbsp;
+                        <i class="fas fa-clock"></i> ${nextEvent.start_time}
+                    </p>
+                    <p style="margin:6px 0 0 0; color:var(--text-muted)"><i class="fas fa-map-marker-alt"></i> ${nextEvent.venue_name}</p>
+                    <div style="margin-top:14px">
+                        <button class="btn btn-primary btn-sm" onclick="navigateTo('events')">
+                            Discover More Events
+                        </button>
+                    </div>
+                ` : `
+                    <p style="margin:10px 0 0 0; color:var(--text-muted)">Register for an event to unlock your personalized spotlight.</p>
+                    <div style="margin-top:14px">
+                        <button class="btn btn-primary btn-sm" onclick="navigateTo('events')">
+                            Browse Events
+                        </button>
+                    </div>
+                `}
+            </div>`;
+        return;
+    }
 
     if (!events.length) {
         grid.innerHTML = `
             <div class="empty-state">
-                <div class="empty-state-icon">${tab === 'certificates' ? '🏆' : '📅'}</div>
+                <div class="empty-state-icon">📅</div>
                 <h3>No ${tab} events</h3>
                 <p>${tab === 'registered' ? 'Browse events and register for some!' : 
-                     tab === 'attended' ? 'Events you attend will appear here' : 
-                     'Certificates will appear after event completion'}</p>
+                     'Events you attend will appear here'}</p>
                 ${tab === 'registered' ? `<button class="btn btn-primary" style="margin-top:16px" onclick="navigateTo('events')">Browse Events</button>` : ''}
             </div>`;
         return;
     }
 
-    grid.innerHTML = events.map(reg => `
-        <div class="my-event-card">
-            <span class="my-event-status ${reg.certificate_issued ? 'status-upcoming' : 'status-' + reg.event_status}"
-                  style="background: var(--bg-card2); border: 1px solid var(--border-light)">
-                ${reg.certificate_issued ? '🏆 Certificate Issued' :
-                  reg.attendance_status === 'attended' ? '✅ Attended' :
-                  reg.attendance_status === 'cancelled' ? '❌ Cancelled' : '🎟 Registered'}
-            </span>
-            <div class="event-title" style="font-size:1rem; margin-bottom:8px">${reg.event_title}</div>
-            <div class="event-meta-item" style="margin-bottom:6px"><i class="fas fa-calendar" style="color:var(--primary)"></i> ${formatDate(reg.event_date)}</div>
-            <div class="event-meta-item" style="margin-bottom:6px"><i class="fas fa-clock" style="color:var(--primary)"></i> ${reg.start_time}</div>
-            <div class="event-meta-item" style="margin-bottom:12px"><i class="fas fa-map-marker-alt" style="color:var(--primary)"></i> ${reg.venue_name}</div>
-            <div class="event-card-footer" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border-light)">
-                <span class="event-category" style="color:${reg.category_color}; border-color:${reg.category_color}40; background:${reg.category_color}15; padding:3px 10px; border-radius:50px; font-size:0.75rem; border:1px solid">
-                    ${reg.category_name}
+    grid.innerHTML = `
+        <div style="margin-bottom:16px; display:flex; justify-content:space-between; align-items:center">
+            <h2 style="margin:0">Your ${tab.charAt(0).toUpperCase() + tab.slice(1)} Events</h2>
+            <button class="btn btn-sm btn-outline" onclick="loadMyEvents()" title="Refresh data"><i class="fas fa-sync-alt"></i> Refresh</button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:16px; margin-top:16px">
+            ${events.map(reg => `
+            <div class="my-event-card">
+                                <span class="my-event-status ${reg.attendance_status === 'attended' ? 'status-upcoming' : 'status-' + reg.event_status}"
+                      style="background: var(--bg-card2); border: 1px solid var(--border-light)">
+                                        ${reg.attendance_status === 'attended' ? '✅ Attended' :
+                      reg.attendance_status === 'cancelled' ? '❌ Cancelled' : '🎟 Registered'}
                 </span>
-                ${reg.attendance_status === 'registered' ? `
-                <button class="btn btn-danger btn-sm" onclick="cancelRegistration(${reg.event_id}); setTimeout(loadMyEvents, 500)">Cancel</button>` : ''}
-                ${reg.attendance_status === 'attended' ? `
-                <button class="btn btn-outline btn-sm" onclick="openFeedback(${reg.event_id})">⭐ Rate</button>` : ''}
-                ${reg.certificate_issued ? `
-                <button class="btn btn-primary btn-sm" onclick="viewCertificate(${reg.event_id})" style="background: linear-gradient(135deg, #DAA520, #B8860B); border:none">🎓 View Certificate</button>` : ''}
-            </div>
-        </div>`).join('');
+                <div class="event-title" style="font-size:1rem; margin-bottom:8px">${reg.event_title}</div>
+                <div class="event-meta-item" style="margin-bottom:6px"><i class="fas fa-calendar" style="color:var(--primary)"></i> ${formatDate(reg.event_date)}</div>
+                <div class="event-meta-item" style="margin-bottom:6px"><i class="fas fa-clock" style="color:var(--primary)"></i> ${reg.start_time}</div>
+                <div class="event-meta-item" style="margin-bottom:12px"><i class="fas fa-map-marker-alt" style="color:var(--primary)"></i> ${reg.venue_name}</div>
+                <div class="event-card-footer" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border-light)">
+                    <span class="event-category" style="color:${reg.category_color}; border-color:${reg.category_color}40; background:${reg.category_color}15; padding:3px 10px; border-radius:50px; font-size:0.75rem; border:1px solid">
+                        ${reg.category_name}
+                    </span>
+                    ${reg.attendance_status === 'registered' ? `
+                    <button class="btn btn-danger btn-sm" onclick="cancelRegistration(${reg.event_id}); setTimeout(loadMyEvents, 500)">Cancel</button>` : ''}
+                    ${reg.attendance_status === 'attended' ? `
+                    <button class="btn btn-outline btn-sm" onclick="openFeedback(${reg.event_id})">⭐ Rate</button>` : ''}
+                </div>
+            </div>`).join('')}
+        </div>`;
 }
 
 // ============================================================
@@ -790,21 +921,25 @@ async function loadOrganizerPanel() {
 // ============================================================
 // CREATE EVENT
 // ============================================================
-async function createEvent() {
+async function handleCreateEvent() {
     const errEl = document.getElementById('createEventError');
     const successEl = document.getElementById('createEventSuccess');
+    const btn = event?.target || document.querySelector('#createEventModal .btn-primary');
     errEl.style.display = 'none';
     successEl.style.display = 'none';
+
+    const catVal = document.getElementById('evCategory').value.trim();
+    const venueVal = document.getElementById('evVenue').value.trim();
 
     const data = {
         title: document.getElementById('evTitle').value.trim(),
         description: document.getElementById('evDesc').value.trim(),
-        category_id: parseInt(document.getElementById('evCategory').value),
-        venue_id: parseInt(document.getElementById('evVenue').value),
+        category_id: catVal ? parseInt(catVal) : null,
+        venue_id: venueVal ? parseInt(venueVal) : null,
         event_date: document.getElementById('evDate').value,
         start_time: document.getElementById('evStartTime').value,
         end_time: document.getElementById('evEndTime').value,
-        max_participants: parseInt(document.getElementById('evMaxPart').value),
+        max_participants: parseInt(document.getElementById('evMaxPart').value) || 0,
         registration_deadline: document.getElementById('evDeadline').value,
         fee: parseFloat(document.getElementById('evFee').value) || 0,
         is_free: (parseFloat(document.getElementById('evFee').value) || 0) === 0,
@@ -812,37 +947,115 @@ async function createEvent() {
         status: 'upcoming'
     };
 
-    if (!data.title || !data.description || !data.category_id || !data.venue_id || !data.event_date || !data.registration_deadline || !data.start_time || !data.end_time || !data.max_participants) {
-        errEl.textContent = 'Please fill in all required fields';
+    // Validate all required fields
+    if (!data.title) {
+        errEl.textContent = 'Event title is required';
+        errEl.style.display = 'block';
+        return;
+    }
+    if (!data.description) {
+        errEl.textContent = 'Event description is required';
+        errEl.style.display = 'block';
+        return;
+    }
+    if (!data.category_id) {
+        errEl.textContent = 'Please select a category';
+        errEl.style.display = 'block';
+        return;
+    }
+    if (!data.venue_id) {
+        errEl.textContent = 'Please select a venue';
+        errEl.style.display = 'block';
+        return;
+    }
+    if (!data.event_date) {
+        errEl.textContent = 'Event date is required';
+        errEl.style.display = 'block';
+        return;
+    }
+    if (!data.registration_deadline) {
+        errEl.textContent = 'Registration deadline is required';
+        errEl.style.display = 'block';
+        return;
+    }
+    if (!data.start_time) {
+        errEl.textContent = 'Start time is required';
+        errEl.style.display = 'block';
+        return;
+    }
+    if (!data.end_time) {
+        errEl.textContent = 'End time is required';
+        errEl.style.display = 'block';
+        return;
+    }
+    if (!data.max_participants || data.max_participants <= 0) {
+        errEl.textContent = 'Max participants must be greater than 0';
         errEl.style.display = 'block';
         return;
     }
 
-    if (data.start_time && data.end_time && data.start_time >= data.end_time) {
+    if (data.start_time >= data.end_time) {
         errEl.textContent = 'End time must be after start time';
         errEl.style.display = 'block';
         return;
     }
 
-    if (data.registration_deadline && data.event_date && data.registration_deadline > data.event_date) {
+    if (data.registration_deadline > data.event_date) {
         errEl.textContent = 'Registration deadline must be on or before event date';
         errEl.style.display = 'block';
         return;
     }
 
     try {
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating...';
+        }
+
         await EventAPI.createEvent(data);
         successEl.textContent = 'Event created successfully!';
         successEl.style.display = 'block';
         showToast('Event created successfully! 🎉', 'success');
-        setTimeout(() => {
+
+        // Reset form fields after successful creation
+        ['evTitle', 'evDesc', 'evCategory', 'evVenue', 'evDate', 'evStartTime', 'evEndTime', 'evMaxPart', 'evDeadline', 'evFee', 'evTags']
+            .forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                if (id === 'evMaxPart') el.value = '100';
+                else if (id === 'evFee') el.value = '0';
+                else el.value = '';
+            });
+
+        setTimeout(async () => {
             closeModal('createEventModal');
-            if (currentUser.role === 'admin') loadAdminDashboard();
-            else loadOrganizerPanel();
-        }, 1500);
+
+            // Refresh from backend so newly created events appear immediately across dashboards.
+            try {
+                allEvents = await EventAPI.getEvents();
+            } catch (e) {
+                console.warn('Failed to refresh events after creation:', e);
+            }
+
+            if (currentUser.role === 'admin') await loadAdminDashboard();
+            else if (currentUser.role === 'organizer') await loadOrganizerPanel();
+
+            if (document.getElementById('page-events')?.classList.contains('active')) {
+                renderEventsGrid(allEvents);
+            }
+            if (document.getElementById('page-home')?.classList.contains('active')) {
+                await loadHomeEvents();
+            }
+        }, 700);
     } catch (err) {
-        errEl.textContent = err.message;
+        errEl.textContent = err.message || 'Failed to create event. Please check all fields and try again.';
         errEl.style.display = 'block';
+        console.error('Create event error:', err);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-plus"></i> Create Event';
+        }
     }
 }
 
@@ -850,16 +1063,33 @@ async function createEvent() {
 async function prepareCreateEventModal() {
     const catSel = document.getElementById('evCategory');
     const venueSel = document.getElementById('evVenue');
-    
-    if (catSel.options.length <= 1) {
-        const cats = await EventAPI.getCategories();
-        catSel.innerHTML = '<option value="">Select Category</option>' +
-            cats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+
+    // Always ensure categories and venues are loaded
+    if (!categoriesLoaded) {
+        try {
+            categories = await EventAPI.getCategories();
+            venues = await EventAPI.getVenues();
+            categoriesLoaded = true;
+            venuesLoaded = true;
+        } catch (err) {
+            console.error('Failed to load categories/venues:', err);
+        }
     }
-    if (venueSel.options.length <= 1) {
-        const vns = await EventAPI.getVenues();
+
+    // Populate categories dropdown
+    if (categories && categories.length > 0) {
+        catSel.innerHTML = '<option value="">Select Category</option>' +
+            categories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    } else {
+        catSel.innerHTML = '<option value="">No categories available</option>';
+    }
+
+    // Populate venues dropdown
+    if (venues && venues.length > 0) {
         venueSel.innerHTML = '<option value="">Select Venue</option>' +
-            vns.map(v => `<option value="${v.id}">${v.name} (Cap: ${v.capacity})</option>`).join('');
+            venues.map(v => `<option value="${v.id}">${v.name} (Cap: ${v.capacity})</option>`).join('');
+    } else {
+        venueSel.innerHTML = '<option value="">No venues available</option>';
     }
 }
 
@@ -920,7 +1150,6 @@ async function viewRegistrations(eventId) {
                                 <div style="display:flex;gap:4px;flex-wrap:wrap">
                                     <button class="btn btn-sm btn-success" onclick="markAttendance(${r.id},'attended')" title="Mark Present">✅</button>
                                     <button class="btn btn-sm btn-danger" onclick="markAttendance(${r.id},'absent')" title="Mark Absent">❌</button>
-                                    ${r.attendance_status === 'attended' ? `<button class="btn btn-sm" style="background: linear-gradient(135deg, #DAA520, #B8860B); border:none; color:white; padding:6px 10px; border-radius:6px; cursor:pointer; font-size:0.75rem" onclick="issueCertificate(${r.id}, ${eventId})" title="Issue Certificate">🎓</button>` : ''}
                                 </div>
                             </td>
                         </tr>`).join('')}
@@ -937,46 +1166,47 @@ async function viewRegistrations(eventId) {
 
 async function markAttendance(regId, status) {
     try {
-        await API.put('/admin/attendance', { registration_id: regId, status });
+        await EventAPI.updateAttendance(regId, status);
+        
+        // Show success message
+        if (status === 'attended') {
+            showToast(`✅ Attendance marked as attended`, 'success');
+        } else if (status === 'absent') {
+            showToast(`❌ Marked as absent`, 'success');
+        } else {
+            showToast(`Attendance marked as ${status}`, 'success');
+        }
 
-        // Update in both mock collections
+        // Update in both mock collections for offline support
         for (let registration of MOCK.allRegistrations) {
             if (registration.id === regId) {
                 registration.attendance_status = status;
-                if (status === 'attended') {
-                    registration.certificate_issued = true;
-                    showToast(`Attendance marked! ✅ Certificate issued. 🎓`, 'success');
-                } else {
-                    showToast(`Attendance marked as ${status} ❌`, 'success');
-                }
                 break;
             }
         }
 
-        // Also update myRegistrations if it's the current user
         for (let registration of MOCK.myRegistrations) {
             if (registration.id === regId) {
                 registration.attendance_status = status;
-                if (status === 'attended') {
-                    registration.certificate_issued = true;
-                }
                 break;
             }
         }
 
-        // Refresh events after marking attendance
-        allEvents = await EventAPI.getEvents();
-
-        // Refresh registrations modal to show updated status
+        // Refresh the registrations modal immediately
         const modal = document.getElementById('registrationsModal');
         if (modal && modal.classList.contains('active')) {
             const eventId = parseInt(modal.getAttribute('data-event-id') || '0');
             if (eventId > 0) {
-                await viewRegistrations(eventId);
+                // Small delay to allow backend to finish update
+                setTimeout(() => viewRegistrations(eventId), 300);
             }
         }
+        
+        // Also trigger refresh of events
+        allEvents = await EventAPI.getEvents();
+        
     } catch (e) {
-        showToast('Attendance updated', 'success');
+        showToast(e.message || 'Failed to update attendance', 'error');
     }
 }
 
@@ -1024,119 +1254,6 @@ async function submitFeedback() {
 }
 
 // ============================================================
-// CERTIFICATE & ATTENDANCE SYSTEM
-// ============================================================
-async function viewCertificate(eventId) {
-    if (!eventId) return;
-
-    const registration = myRegistrations.find(r => r.event_id === eventId && r.certificate_issued);
-    const event = allEvents.find(e => e.id === eventId) || MOCK.events.find(e => e.id === eventId);
-
-    if (!registration || !event) {
-        showToast('Certificate not found', 'error');
-        return;
-    }
-
-    showModal('certificateModal');
-    const studentName = currentUser?.full_name || 'Student';
-    const certificateNum = `EVHUB-${event.id}-${registration.id}`;
-    const dateIssued = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
-
-    document.getElementById('certificateContent').innerHTML = `
-        <div class="certificate-container">
-            <div class="certificate-header">Certificate of Participation</div>
-            <div class="certificate-subtitle">This is proudly presented to</div>
-
-            <div class="certificate-name">${studentName}</div>
-
-            <div class="certificate-content">
-                <p style="font-size: 1rem; margin: 15px 0;">For successfully attending and participating in</p>
-                <div class="certificate-event-name">${event.title}</div>
-                <p style="font-size:0.95rem; margin: 15px 0; color: #666;">
-                    ${event.description.substring(0, 150)}...
-                </p>
-            </div>
-
-            <div class="certificate-meta">
-                <div>
-                    <strong style="color: #333;">Date:</strong><br/>
-                    ${dateIssued}
-                </div>
-                <div>
-                    <strong style="color: #333;">Event Date:</strong><br/>
-                    ${formatDate(event.event_date)}
-                </div>
-                <div>
-                    <strong style="color: #333;">Category:</strong><br/>
-                    ${event.category_name}
-                </div>
-            </div>
-
-            <div class="certificate-footer">
-                <p style="margin: 10px 0;">EventHub - College Event Management System</p>
-                <p class="certificate-number">Certificate No. ${certificateNum}</p>
-            </div>
-
-            <div class="certificate-actions">
-                <button class="btn-download-cert" onclick="downloadCertificate('${studentName}', '${event.title}', '${dateIssued}', '${certificateNum}')">
-                    <i class="fas fa-download"></i> Download Certificate
-                </button>
-            </div>
-        </div>`;
-}
-
-function downloadCertificate(studentName, eventTitle, dateIssued, certificateNum) {
-    const element = document.querySelector('.certificate-container');
-    const opt = {
-        margin: 10,
-        filename: `Certificate_${studentName.replace(/\s+/g, '_')}.pdf`,
-        image: { type: 'image/jpeg', quality: 0.98 },
-        html2canvas: { scale: 2 },
-        jsPDF: { orientation: 'landscape', unit: 'mm', format: 'a4' }
-    };
-
-    // Check if html2pdf library is available
-    if (typeof html2pdf !== 'undefined') {
-        html2pdf().set(opt).from(element).save();
-    } else {
-        // Fallback: Use browser's print function
-        const printWindow = window.open('', '', 'width=900,height=600');
-        printWindow.document.write(element.innerHTML);
-        printWindow.document.close();
-        printWindow.focus();
-        setTimeout(() => {
-            printWindow.print();
-            printWindow.close();
-        }, 100);
-    }
-}
-
-async function issueCertificate(registrationId, eventId) {
-    try {
-        await EventAPI.issueCertificate(registrationId);
-
-        // Update both collections
-        for (let registration of MOCK.allRegistrations) {
-            if (registration.id === registrationId) {
-                registration.certificate_issued = true;
-                break;
-            }
-        }
-        for (let registration of MOCK.myRegistrations) {
-            if (registration.id === registrationId) {
-                registration.certificate_issued = true;
-                break;
-            }
-        }
-
-        showToast('Certificate issued successfully! 🎓', 'success');
-        await viewRegistrations(eventId);
-    } catch (e) {
-        showToast('Failed to issue certificate', 'error');
-    }
-}
-
-// ============================================================
 // MODAL HELPERS
 // ============================================================
 function showModal(id) {
@@ -1158,7 +1275,12 @@ function showModal(id) {
         document.getElementById('registerSuccess').style.display = 'none';
     }
 
-    if (id === 'createEventModal') prepareCreateEventModal();
+    if (id === 'createEventModal') {
+        // Prepare the modal: populate dropdowns
+        prepareCreateEventModal().catch(err => {
+            console.error('Error preparing create event modal:', err);
+        });
+    }
     document.body.style.overflow = 'hidden';
 }
 
@@ -1196,4 +1318,13 @@ function formatDate(dateStr) {
     if (!dateStr) return '';
     const date = new Date(dateStr + 'T00:00:00');
     return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function escapeHtml(text) {
+    return String(text || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
